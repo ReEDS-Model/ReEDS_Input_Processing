@@ -8,10 +8,10 @@ sys.path.append(reeds_path)
 
 '''
 This script processes the raw LBNL's interconnection queues data (https://emp.lbl.gov/queues) into
-the active queue capacity at FIPS level by technology, split by interconnection agreement (IA) status:
-- ia_executed = 1: q_status = "active" and IA_phase_clean = "IA Executed"
-- ia_executed = 0: q_status = "active" with any other IA_phase_clean, including missing
-The two categories are mutually exclusive, so "All Active" capacity is the sum of both rows.
+the active queue capacity at FIPS level by technology, in two columns:
+- mw_requested: all requests with q_status = "active" ("All Active" capacity)
+- mw_ia_executed: the part of mw_requested with IA_phase_clean = "IA Executed"; requests with any
+  other interconnection agreement (IA) phase, including missing, are only in mw_requested
 The annual capacity deployment limit trajectory built from these values is determined in ReEDS.
 '''
 
@@ -80,7 +80,7 @@ def add_detailed_types(queue_data, filename_other, type_cols, folded2aggregated)
     return queue_data
 
 def aggregate_active_queue(queue_data, county_state, type_no=3):
-    """Sum the active queue capacity by ReEDS county, technology group, and IA category.
+    """Sum the active queue capacity by ReEDS county and technology group.
 
     Each of the type_1..type_N / mw_1..mw_N slots of a request is counted separately, so a hybrid
     request contributes its own capacity to each of its technologies. Requests are matched to
@@ -88,9 +88,10 @@ def aggregate_active_queue(queue_data, county_state, type_no=3):
     match neither are out of scope. ia_executed is 1 only when IA_phase_clean is "IA Executed";
     any other or missing phase is 0, so the two categories never overlap.
 
-    Returns a frame with columns r, tg, ia_executed, capacity_mw that only has the county,
-    technology group, and IA category combinations with active queue capacity; a combination
-    that is not in the frame has zero active queue capacity.
+    Returns a frame with columns r, tg, mw_requested, mw_ia_executed, where mw_requested is all
+    active queue capacity and mw_ia_executed is the part of it with an executed IA. It only has
+    the county and technology group combinations with active queue capacity; a combination that
+    is not in the frame has zero active queue capacity.
     """
     active_queue = pd.DataFrame()
 
@@ -146,22 +147,27 @@ def aggregate_active_queue(queue_data, county_state, type_no=3):
         active_queue_county['IA_status_clean'].fillna('(missing IA_phase_clean)'))['cap'].sum()
     for phase, cap in by_phase.sort_values(ascending=False).items():
         print('  ' + phase + ': ' + str(round(cap, 1)))
-    print('  Missing IA_phase_clean is counted as ia_executed = 0')
+    print('  Missing IA_phase_clean is only counted in mw_requested')
     print('Active queue capacity (MW) excluded from the output:')
     print('  ' + str(round(active_queue.loc[~in_county, 'cap'].sum(), 1)) + ' in requests not matched to a ReEDS county')
     out_of_scope = active_queue[in_county & ~in_techset]
     print('  ' + str(round(out_of_scope['cap'].sum(), 1)) + ' in resource types outside the ReEDS technology groups ('
           + ', '.join(sorted(out_of_scope['tech'].dropna().unique())) + ')')
 
-    # Sum up the queue capacities by county, tech, and IA category
-    active_queue_agg = active_queue_county.groupby(['FIPS','tech','ia_executed'])['cap'].sum().reset_index()
+    # Sum up the queue capacities by county, tech, and IA category, with one column per IA category
+    active_queue_agg = (
+        active_queue_county.groupby(['FIPS','tech','ia_executed'])['cap'].sum()
+        .unstack('ia_executed', fill_value=0).reindex(columns=[1, 0], fill_value=0))
+    active_queue_agg = pd.DataFrame({
+        'mw_requested': active_queue_agg.sum(axis=1), 'mw_ia_executed': active_queue_agg[1],
+    }).reset_index()
 
-    # Zero rows are not written; ReEDS treats a county-tech-IA category that is not in the file
-    # as zero queue capacity
-    active_queue_agg = active_queue_agg[active_queue_agg['cap']>0]
+    # Zero rows are not written; ReEDS treats a county-tech that is not in the file as zero
+    # queue capacity
+    active_queue_agg = active_queue_agg[active_queue_agg['mw_requested']>0]
 
     ### Final dataset to use in ReEDS
-    return active_queue_agg.rename(columns={'FIPS':'r', 'tech':'tg', 'cap':'capacity_mw'})
+    return active_queue_agg.rename(columns={'FIPS':'r', 'tech':'tg'})
 
 def main():
     queue_data = pd.read_excel(os.path.join(dir,'inputs',filename), sheet_name='03. Complete Queue Data')
@@ -191,12 +197,11 @@ def main():
     active_queue_county = aggregate_active_queue(queue_data, county_state, type_no)
 
     # csp has no active queue capacity, so it has no rows (zero queue in ReEDS)
-    active_queue_county = active_queue_county.sort_values(['r','tg','ia_executed'], ascending=[True, True, False])
-    active_queue_county = active_queue_county[['r','tg','ia_executed','capacity_mw']].reset_index(drop=True)
+    active_queue_county = active_queue_county.sort_values(['r','tg'])
+    active_queue_county = active_queue_county[['r','tg','mw_requested','mw_ia_executed']].reset_index(drop=True)
 
-    ia_executed_total = active_queue_county.loc[active_queue_county['ia_executed']==1, 'capacity_mw'].sum()
-    print('Output: ' + ia_labels[1] + ' ' + str(round(ia_executed_total, 1)) + ' MW; '
-          + all_active_label + ' ' + str(round(active_queue_county['capacity_mw'].sum(), 1)) + ' MW')
+    print('Output: ' + ia_labels[1] + ' ' + str(round(active_queue_county['mw_ia_executed'].sum(), 1)) + ' MW; '
+          + all_active_label + ' ' + str(round(active_queue_county['mw_requested'].sum(), 1)) + ' MW')
 
     ##################### SAVE OUTPUTS ######################
     active_queue_county.to_csv(os.path.join(dir,'outputs','interconnection_queues_'+str(version)+'.csv'),index=False)
@@ -205,13 +210,14 @@ def main():
 
 
     ############### QUEUE PLOT #######################
-    # Sum each vintage by technology and IA category, and add the All Active (sum of both) category
+    # Sum each vintage by technology for the two IA categories and All Active (sum of both)
     def sum_by_category(queue, vintage):
-        by_ia = queue.groupby(['tg','ia_executed'])['capacity_mw'].sum().reset_index()
-        by_ia['category'] = by_ia['ia_executed'].map(ia_labels)
-        all_active = queue.groupby('tg')['capacity_mw'].sum().reset_index()
-        all_active['category'] = all_active_label
-        out = pd.concat([by_ia, all_active], axis=0)[['tg','category','capacity_mw']]
+        by_tg = queue.groupby('tg')[['mw_requested','mw_ia_executed']].sum()
+        out = pd.DataFrame({
+            ia_labels[1]: by_tg['mw_ia_executed'],
+            ia_labels[0]: by_tg['mw_requested'] - by_tg['mw_ia_executed'],
+            all_active_label: by_tg['mw_requested'],
+        }).rename_axis(columns='category').stack().rename('capacity_mw').reset_index()
         out['vintage'] = str(vintage)
         return out
 

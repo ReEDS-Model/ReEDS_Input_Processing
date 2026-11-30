@@ -3,11 +3,10 @@ This repo includes scripts and inputs to preprocess interconnection queues that 
 
 # Scripts
 - Script is run in `process_interconnection_queues.py`
-- This script takes the original interconnection queue data file from LBNL and sums the active queue capacity at FIPS level by technology and interconnection agreement (IA) status:
-    - `ia_executed = 1`: `q_status = ‘active’` and `IA_phase_clean = ‘IA Executed’`
-    - `ia_executed = 0`: `q_status = ‘active’` with any other `IA_phase_clean`, including a missing value
-    - The two categories are mutually exclusive, so each queue request is counted once
-    - The script does not assign online years or interpolate an annual capacity limit. The annual capacity deployment limit trajectory (`cap_limit`) is built from these two categories within the ReEDS repository.
+- This script takes the original interconnection queue data file from LBNL and sums the active queue capacity at FIPS level by technology, in two columns:
+    - `mw_requested`: all requests with `q_status = ‘active’` ("All Active" capacity)
+    - `mw_ia_executed`: the part of `mw_requested` with `IA_phase_clean = ‘IA Executed’`; requests with any other interconnection agreement (IA) phase, including a missing value, are only in `mw_requested`
+    - The script does not assign online years or interpolate an annual capacity limit. The annual capacity deployment limit trajectory (`queue_limit`) is built from these two columns within the ReEDS repository.
     - To run the script, the input filenames and the data year (`version`) are set at the top of the script:
 
 | Parameter | Current value | Description |
@@ -21,23 +20,22 @@ All the input files to run the scripts are located in `inputs` folder, including
 
 The 2025 supplement restores pumped-storage and biofuel/biomass types grouped under `Other Storage`/`Other` in the public file. Requests are matched on `q_id` + `entity` and resource category, preserving public-file capacities; see `add_detailed_types` for hybrid matching details.
 
-Requests are matched to ReEDS counties on their FIPS code first, with county name + state as a fallback. Each of the three resource-type slots of a request (`type_1`/`mw_1`, ...) is counted separately, so a hybrid request contributes its own capacity to each of its technologies. Negative capacities are set to zero. Requests that match no ReEDS county, or whose resource type has no ReEDS technology group (diesel, oil, other), are excluded; the script prints the excluded capacity, the capacity by `IA_phase_clean`, and the capacity with a missing `IA_phase_clean` (counted as `ia_executed = 0`).
+Requests are matched to ReEDS counties on their FIPS code first, with county name + state as a fallback. Each of the three resource-type slots of a request (`type_1`/`mw_1`, ...) is counted separately, so a hybrid request contributes its own capacity to each of its technologies. Negative capacities are set to zero. Requests that match no ReEDS county, or whose resource type has no ReEDS technology group (diesel, oil, other), are excluded; the script prints the excluded capacity, the capacity by `IA_phase_clean`, and the capacity with a missing `IA_phase_clean` (only counted in `mw_requested`).
 
 # Output
 - Located in the `outputs` folder
 - Final file that will be used to run ReEDS: `interconnection_queues.csv` (identical to `interconnection_queues_<version>.csv`)
-- Previous version files are also kept there in the same schema. The 2023 and 2024 files were converted from the earlier annual-limit outputs: `ia_executed = 1` is the first anchor year (IA Executed) and `ia_executed = 0` is the last anchor year (All Active) minus the first.
+- Previous version files are also kept there in the same schema. The 2023 and 2024 files were converted from the earlier annual-limit outputs: `mw_ia_executed` is the first anchor year (IA Executed) and `mw_requested` is the last anchor year (All Active).
 
 | Column | Description |
 |---|---|
 | `r` | ReEDS county (`p` + 5-digit FIPS, e.g. `p01001`) |
 | `tg` | ReEDS technology group (`battery`, `biomass`, `coal`, `gas`, `geothermal`, `h2`, `hydro`, `nuclear`, `pumped-hydro`, `pv`, `wind-ofs`, `wind-ons`) |
-| `ia_executed` | 1 = active request with an executed IA; 0 = active request without a confirmed executed IA (any other or missing `IA_phase_clean`) |
-| `capacity_mw` | Sum of active queue capacity (MW) for the region, technology group, and IA category |
+| `mw_requested` | All Active capacity: sum of active queue capacity (MW) for the region and technology group, whatever the IA status |
+| `mw_ia_executed` | IA Executed capacity: the part of `mw_requested` (MW) in active requests with an executed IA, so `mw_ia_executed` <= `mw_requested` |
 
-- IA Executed capacity for a region and technology = `capacity_mw` where `ia_executed = 1`
-- All Active capacity = sum of `capacity_mw` over both `ia_executed` rows, so All Active >= IA Executed
-- Zero rows are not written: the file only has the county, technology group, and IA category combinations with active queue capacity. A combination that is not in the file (including every `csp` combination) has zero active queue capacity, and ReEDS treats it as zero.
+- Capacity without a confirmed executed IA (any other or missing `IA_phase_clean`) = `mw_requested` - `mw_ia_executed`
+- Zero rows are not written: the file only has the county and technology group combinations with active queue capacity. A combination that is not in the file (including every `csp` combination) has zero active queue capacity, and ReEDS treats it as zero.
 
 # Comparison figures
 - `outputs/figures/queue_versions_<version>.html` shows the current vintage's IA Executed, IA Not Executed, and All Active capacity stacked by technology group.
