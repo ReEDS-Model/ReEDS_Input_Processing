@@ -2,7 +2,6 @@ import os
 import sys
 import glob
 import pandas as pd
-from itertools import product
 import altair as alt
 reeds_path = os.environ.get('REEDS_PATH', os.path.expanduser('~/Documents/Github/ReEDS/ReEDS'))
 sys.path.append(reeds_path)
@@ -89,9 +88,9 @@ def aggregate_active_queue(queue_data, county_state, type_no=3):
     match neither are out of scope. ia_executed is 1 only when IA_phase_clean is "IA Executed";
     any other or missing phase is 0, so the two categories never overlap.
 
-    Returns a frame with columns r, tg, ia_executed, capacity_mw that covers every ReEDS county
-    with at least one active request, every ReEDS technology group with active queue capacity, and
-    both IA categories; a 0 row means no active queue capacity in that category, not missing data.
+    Returns a frame with columns r, tg, ia_executed, capacity_mw that only has the county,
+    technology group, and IA category combinations with active queue capacity; a combination
+    that is not in the frame has zero active queue capacity.
     """
     active_queue = pd.DataFrame()
 
@@ -157,13 +156,9 @@ def aggregate_active_queue(queue_data, county_state, type_no=3):
     # Sum up the queue capacities by county, tech, and IA category
     active_queue_agg = active_queue_county.groupby(['FIPS','tech','ia_executed'])['cap'].sum().reset_index()
 
-    # Assign 0 queue cap value to county-tech-IA category with no value, covering every ReEDS county
-    # with an active request and every technology group with active queue capacity
-    counties = active_queue.loc[in_county, 'FIPS'].unique()
-    techs = active_queue_county['tech'].unique()
-    unique_FIPS_tech_ia = pd.DataFrame(product(counties, techs, [1, 0]), columns=['FIPS','tech','ia_executed'])
-    active_queue_agg = unique_FIPS_tech_ia.merge(active_queue_agg, on=['FIPS','tech','ia_executed'], how='left')
-    active_queue_agg['cap'] = active_queue_agg['cap'].fillna(0)
+    # Zero rows are not written; ReEDS treats a county-tech-IA category that is not in the file
+    # as zero queue capacity
+    active_queue_agg = active_queue_agg[active_queue_agg['cap']>0]
 
     ### Final dataset to use in ReEDS
     return active_queue_agg.rename(columns={'FIPS':'r', 'tech':'tg', 'cap':'capacity_mw'})
@@ -195,10 +190,7 @@ def main():
 
     active_queue_county = aggregate_active_queue(queue_data, county_state, type_no)
 
-    # Assuming zero queue for csp (in both IA categories)
-    csp_queue = pd.read_csv(os.path.join(dir,'inputs','csp_queues.csv'))
-    csp_queue = csp_queue.merge(pd.DataFrame({'ia_executed': [1, 0]}), how='cross')
-    active_queue_county = active_queue_county.merge(csp_queue, on=['r','tg','ia_executed'], how='outer').fillna(0)
+    # csp has no active queue capacity, so it has no rows (zero queue in ReEDS)
     active_queue_county = active_queue_county.sort_values(['r','tg','ia_executed'], ascending=[True, True, False])
     active_queue_county = active_queue_county[['r','tg','ia_executed','capacity_mw']].reset_index(drop=True)
 
@@ -242,7 +234,7 @@ def main():
         y=alt.Y('sum(capacity_mw):Q', axis=alt.Axis(grid=False, title='Capacity (MW)'), scale=alt.Scale(domain=[0, 2200000]),
                 sort=status_cat),
         color=alt.Color('tg',
-                        scale=alt.Scale(range=['gold','goldenrod','skyblue','aqua','lightpink','darkseagreen','aquamarine',
+                        scale=alt.Scale(domain=status_cat, range=['gold','goldenrod','skyblue','aqua','lightpink','darkseagreen','aquamarine',
                                                'saddlebrown','grey','black','lightblue','violet','turquoise']),
                         sort=status_cat),
         order=alt.Order('idx')).configure_axis(titleFontSize=15, labelFontSize=15, grid=False
@@ -268,7 +260,7 @@ def main():
         y=alt.Y('sum(capacity_mw):Q', axis=alt.Axis(grid=False, title='Capacity (MW)'), scale=alt.Scale(domain=[0, 2200000]),
                 sort=status_cat),
         color=alt.Color('tg',
-                        scale=alt.Scale(range=['gold','goldenrod','skyblue','aqua','lightpink','darkseagreen','aquamarine',
+                        scale=alt.Scale(domain=status_cat, range=['gold','goldenrod','skyblue','aqua','lightpink','darkseagreen','aquamarine',
                                                'saddlebrown','grey','black','lightblue','violet','turquoise']),
                         sort=status_cat),
         order=alt.Order('idx'),

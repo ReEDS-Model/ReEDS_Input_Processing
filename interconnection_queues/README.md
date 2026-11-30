@@ -31,13 +31,13 @@ Requests are matched to ReEDS counties on their FIPS code first, with county nam
 | Column | Description |
 |---|---|
 | `r` | ReEDS county (`p` + 5-digit FIPS, e.g. `p01001`) |
-| `tg` | ReEDS technology group (`battery`, `biomass`, `coal`, `csp`, `gas`, `geothermal`, `h2`, `hydro`, `nuclear`, `pumped-hydro`, `pv`, `wind-ofs`, `wind-ons`) |
+| `tg` | ReEDS technology group (`battery`, `biomass`, `coal`, `gas`, `geothermal`, `h2`, `hydro`, `nuclear`, `pumped-hydro`, `pv`, `wind-ofs`, `wind-ons`) |
 | `ia_executed` | 1 = active request with an executed IA; 0 = active request without a confirmed executed IA (any other or missing `IA_phase_clean`) |
 | `capacity_mw` | Sum of active queue capacity (MW) for the region, technology group, and IA category |
 
 - IA Executed capacity for a region and technology = `capacity_mw` where `ia_executed = 1`
 - All Active capacity = sum of `capacity_mw` over both `ia_executed` rows, so All Active >= IA Executed
-- Zero rows: the file has both `ia_executed` rows for every ReEDS county with at least one active request (of any resource type) and every technology group with active queue capacity, plus `csp` rows (assumed zero queue) for the counties in `inputs/csp_queues.csv`. A `capacity_mw` of 0 means no active queue capacity in that category, not missing data. Counties absent from the file had no active requests matched to them.
+- Zero rows are not written: the file only has the county, technology group, and IA category combinations with active queue capacity. A combination that is not in the file (including every `csp` combination) has zero active queue capacity, and ReEDS treats it as zero.
 
 # Comparison figures
 - `outputs/figures/queue_versions_<version>.html` shows the current vintage's IA Executed, IA Not Executed, and All Active capacity stacked by technology group.
