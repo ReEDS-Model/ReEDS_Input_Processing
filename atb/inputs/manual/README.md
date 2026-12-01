@@ -4,6 +4,11 @@
   the 10-hour csp2 reference.
 - `offshore_cost_multipliers_<year>.csv`: ReEDS fixed/floating configuration
   adjustments to ATB offshore costs.
+- `coal_gas_ratios_<year>.csv`: for each series ATB does not publish (the four old
+  coal designs, Gas-CT_aero), its ratio to the reference ATB series it follows,
+  by year and metric. The ratios are the series value divided by the reference
+  value in the ReEDS ATB 2024 files (`../historical/reeds_baseline.csv`). Years
+  after the last row hold its ratio.
 - `nuclear_historical_projects.csv`: TVA and MIT capital-cost inputs and source
   notes, prepared in `../historical/real.csv`.
 - `offshore_historical_projects.csv`: completed US fixed-bottom projects (Block

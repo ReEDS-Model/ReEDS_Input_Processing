@@ -75,7 +75,7 @@ processing:
     #   atb_flatfile   - the ATB flat file (raw_data.flat_file)
     #   atb_workbook   - the ATB workbook sheet settings.yaml names as workbook_sheet
     #   reeds_ratio    - ATB does not publish the series; it follows a reference ATB
-    #                    series with the ratio from reeds_baseline.csv
+    #                    series with the ratio in inputs/manual/coal_gas_ratios_<year>.csv
     #   reeds_baseline - ATB does not publish the series; it keeps its ReEDS values
     #                    (no series uses it now)
     # All ATB series of one technology must name the same file. A series in the

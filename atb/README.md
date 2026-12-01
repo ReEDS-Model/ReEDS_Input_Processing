@@ -21,7 +21,7 @@ the technologies. The pipeline never downloads data or rewrites history.
 | `config_history.yaml` | Source editions and pins used to rebuild the history tables. |
 | `scripts/` | The scripts you run. `scripts/helpers/` holds the modules they call. |
 | `inputs/historical/` | Committed history tables the pipeline reads. |
-| `inputs/manual/` | Hand-maintained inputs: CSP and offshore ratios, plant-level project costs. |
+| `inputs/manual/` | Hand-maintained inputs: CSP, offshore, and ReEDS-only series ratios, plant-level project costs. |
 | `inputs/plot_style/` | Trace, label, and color settings of the ATB plots. |
 | `inputs/scraped/` | Raw download cache (git-ignored). |
 | `comparison/`, `dashboard/` | Output checks against ReEDS, and the local dashboard. |
@@ -55,6 +55,7 @@ Each series' `future_data` in `config.yaml` names its source:
 - `reeds_ratio`: a series ATB does not publish that follows a reference ATB
   series, keeping the ratio the two have in the ReEDS ATB 2024 files
   (`baseline_reference` in `settings.yaml`, e.g. Gas-CT_aero follows Gas-CT).
+  The ratios are in `inputs/manual/coal_gas_ratios_<year>.csv`.
 - `reeds_baseline`: a series ATB does not publish and that has no reference.
   It keeps its ReEDS values, converted to the output dollar year. No series
   uses it now.
@@ -83,7 +84,7 @@ the sources and methods. Each metric's mode is set per technology in
 | --- | --- |
 | `real` | Observed values from `real.csv`, interpolated between anchors, carried back before the first, and interpolated from the last anchor to the first projection year. |
 | `indexed` | ATB's value at `index_reference_year`, scaled by the change of an observed series. Used for wind-ons and upv FOM, where the LBNL O&M surveys cover only part of the cost. |
-| `backfill` | The first ATB projection value held flat. |
+| `backfill` | The first ATB projection value held flat. Every scenario holds the Moderate value, so the years before a series' first ATB year do not depend on the scenario. |
 | `reeds_baseline` | The curve ReEDS ships today (its ATB 2024 files), from `reeds_baseline.csv`. |
 | `reeds_ratio` | For `reeds_ratio` series only: the same ReEDS curve, rescaled to meet the series' first ATB year. |
 | `unavailable` | `unavailable_value` (99999) before the technology's first buildable year in `unavailable_before`. |

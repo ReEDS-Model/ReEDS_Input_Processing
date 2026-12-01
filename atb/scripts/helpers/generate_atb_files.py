@@ -386,13 +386,26 @@ def _select_pre_projection_history(history, current, idcols):
     return selected.drop(columns='_projection_start')
 
 
-def _follow_reference_series(baseline, history, current, tech_settings, ratio_history):
+def load_coal_gas_ratios(settings):
+    """Read the ratio of each series ATB does not publish to its reference series, by year."""
+    path = os.path.join(ATBDIR, 'inputs', 'manual',
+                        f"coal_gas_ratios_{settings['atbyear']}.csv")
+    ratios = pd.read_csv(path)
+    metrics = [col for col in ratios.columns if col not in ('technology', 'series', 'reference', 't')]
+    if (ratios.empty or ratios.duplicated(['series', 't']).any()
+            or not (np.isfinite(ratios[metrics]) & ratios[metrics].gt(0)).all().all()):
+        raise ValueError(f"Invalid coal and gas ratios in {path}")
+    return ratios
+
+
+def _follow_reference_series(baseline, history, current, tech_settings, ratio_history, settings):
     """Project the series ATB does not publish from their reference ATB series.
 
     ``baseline_reference`` in settings.yaml names the ATB series each of them
     follows (``future_data: reeds_ratio``). Over the reference's ATB years, the
-    series keeps the ratio it has to the reference in the ReEDS baseline; years
-    after the baseline ends use its last ratio. These rows are returned.
+    series keeps the ratio in inputs/manual/coal_gas_ratios_<year>.csv (the ratio
+    the two have in the ReEDS baseline); years after the file ends use its last
+    ratio. These rows are returned.
 
     For the metrics in ``ratio_history[series]`` (history mode ``reeds_ratio``),
     the earlier rows of ``history`` are rescaled in place: they keep the shape
@@ -405,15 +418,20 @@ def _follow_reference_series(baseline, history, current, tech_settings, ratio_hi
     identity = identity_column(tech_settings)
     metrics = [col for col in baseline.columns if col not in (identity, 't')]
     values = baseline.set_index([identity, 't'])[metrics]
+    ratios = load_coal_gas_ratios(settings)
     scaled = []
     for series, reference in references.items():
         projection = current.loc[current[identity] == reference].copy()
         if projection.empty:
             raise ValueError(f"Reference series {reference!r} of {series!r} has no ATB projection.")
-        ratio = values.loc[series] / values.loc[reference]
+        ratio = ratios.loc[
+            ratios['series'].eq(series) & ratios['reference'].eq(reference)
+        ].set_index('t').reindex(columns=metrics)
+        if ratio.empty:
+            raise ValueError(f"inputs/manual/coal_gas_ratios has no ratio of {series!r} to {reference!r}.")
         factor = ratio.reindex(projection['t'].clip(upper=ratio.index.max())).to_numpy()
         if not np.isfinite(factor).all():
-            raise ValueError(f"The ReEDS baseline gives no ratio of {series!r} to {reference!r} for every ATB year.")
+            raise ValueError(f"inputs/manual/coal_gas_ratios gives no ratio of {series!r} to {reference!r} for every ATB year.")
         projection[metrics] = projection[metrics].to_numpy() * factor
         projection[identity] = series
         scaled.append(projection)
@@ -536,7 +554,7 @@ def merge_historical_atb_data(
         history_for_output['Scenario'] = scenario
         # Later frames win where rows repeat, so the scaled series replace their baseline rows.
         combined.extend([history_for_output, current, *_follow_reference_series(
-            history_stored, history_for_output, current, tech_settings, ratio_history)])
+            history_stored, history_for_output, current, tech_settings, ratio_history, settings)])
 
         for _, row in _projection_boundary_rows(current, idcols).iterrows():
             series_starts[(scenario, *(row[column] for column in idcols))] = int(row['t'])
@@ -1120,6 +1138,7 @@ def smooth_cost_curve(tech, settings, df):
     unavailable_value = float(smoothing.get('unavailable_value', 99999))
     unavailable_before = smoothing.get('unavailable_before', {})
     unavailable_writes = []
+    harmonized_backfill = []
     future_treatments = smoothing['future_smoothing_treatments']
     historical_data = smoothing['historical_data']
     history_columns = [
@@ -1222,6 +1241,12 @@ def smooth_cost_curve(tech, settings, df):
                 anchor_index, broadcast_columns
             ].to_numpy()
             group = output.loc[index].sort_values('t')
+            if label['Scenario'] != 'Moderate':
+                harmonized_backfill.append((
+                    ('Moderate', *label_values[1:]),
+                    historical_index,
+                    broadcast_columns,
+                ))
         # Years before a technology could be built get the ReEDS placeholder.
         # The cutoff is declared in config, and the write happens last so no
         # smoothing or dollar-year step can alter it.
@@ -1292,6 +1317,18 @@ def smooth_cost_curve(tech, settings, df):
     output.loc[future_mask, columns] = candidate_values.mask(
         keep_original, source_values
     )
+    # ATB gives no scenario before a series' first ATB year, so a backfilled
+    # metric holds the Moderate values in every scenario until then.
+    for moderate_key, rows, backfill_columns in harmonized_backfill:
+        moderate_index = groups.get(moderate_key)
+        if moderate_index is None and len(moderate_key) == 1:
+            moderate_index = groups.get(moderate_key[0])
+        if moderate_index is None or not len(rows):
+            continue
+        moderate = output.loc[moderate_index].set_index('t')
+        output.loc[rows, backfill_columns] = moderate.loc[
+            output.loc[rows, 't'], backfill_columns
+        ].to_numpy()
     for rows, unavailable_columns in unavailable_writes:
         output.loc[rows, unavailable_columns] = unavailable_value
 
