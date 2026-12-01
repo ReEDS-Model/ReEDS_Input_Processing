@@ -55,7 +55,9 @@ Each series' `future_data` in `config.yaml` names its source:
 - `reeds_ratio`: a series ATB does not publish that follows a reference ATB
   series, keeping the ratio the two have in the ReEDS ATB 2024 files
   (`baseline_reference` in `settings.yaml`, e.g. Gas-CT_aero follows Gas-CT).
-  The ratios are in `inputs/manual/coal_gas_ratios_<year>.csv`.
+  The ratios are in `inputs/manual/coal_gas_ratios_<year>.csv`. ATB gives
+  these series no scenarios, so they follow the Moderate reference series and
+  are the same in every scenario.
 - `reeds_baseline`: a series ATB does not publish and that has no reference.
   It keeps its ReEDS values, converted to the output dollar year. No series
   uses it now.

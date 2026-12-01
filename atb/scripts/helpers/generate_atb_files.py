@@ -402,7 +402,8 @@ def _follow_reference_series(baseline, history, current, tech_settings, ratio_hi
     """Project the series ATB does not publish from their reference ATB series.
 
     ``baseline_reference`` in settings.yaml names the ATB series each of them
-    follows (``future_data: reeds_ratio``). Over the reference's ATB years, the
+    follows (``future_data: reeds_ratio``); ``current`` holds the Moderate
+    projection of that reference in every scenario. Over the reference's ATB years, the
     series keeps the ratio in inputs/manual/coal_gas_ratios_<year>.csv (the ratio
     the two have in the ReEDS baseline); years after the file ends use its last
     ratio. These rows are returned.
@@ -552,9 +553,13 @@ def merge_historical_atb_data(
         )
         history_for_output[costcols] = history_for_output[costcols] * adjustment
         history_for_output['Scenario'] = scenario
+        # ATB gives no scenarios for the series it does not publish, so they
+        # follow the Moderate reference series in every scenario.
+        moderate = tech_data.loc[tech_data['Scenario'] == 'Moderate']
+        reference_data = current if moderate.empty else moderate.assign(Scenario=scenario)
         # Later frames win where rows repeat, so the scaled series replace their baseline rows.
         combined.extend([history_for_output, current, *_follow_reference_series(
-            history_stored, history_for_output, current, tech_settings, ratio_history, settings)])
+            history_stored, history_for_output, reference_data, tech_settings, ratio_history, settings)])
 
         for _, row in _projection_boundary_rows(current, idcols).iterrows():
             series_starts[(scenario, *(row[column] for column in idcols))] = int(row['t'])
