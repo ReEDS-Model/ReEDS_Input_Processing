@@ -55,8 +55,13 @@ Each series' `future_data` in `config.yaml` names its source:
 - `reeds_ratio`: a series ATB does not publish that follows a reference ATB
   series, keeping the ratio the two have in the ReEDS ATB 2024 files
   (`baseline_reference` in `settings.yaml`, e.g. Gas-CT_aero follows Gas-CT).
-- `reeds_baseline`: a series ATB does not publish and that has no reference
-  (beccs_max). It keeps its ReEDS values, converted to the output dollar year.
+- `reeds_baseline`: a series ATB does not publish and that has no reference.
+  It keeps its ReEDS values, converted to the output dollar year. No series
+  uses it now.
+
+A technology split into sub-technologies writes only the series listed under
+its `future_data`. beccs_max is in the ReEDS baseline but not listed, so it is
+dropped: its ReEDS costs are inconsistent with the new 95% CCS series.
 
 All ATB series of one technology read the same file, and a missing display
 name or metric stops the run. Battery reads the flat file and always takes its

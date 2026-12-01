@@ -502,8 +502,8 @@ techs:
       - fom
       - vom
       - heatrate
-    # ReEDS has no beccs ATB files, so the ReEDS baseline (and the retained
-    # beccs_max series) comes from this ReEDS plant_characteristics file.
+    # ReEDS has no beccs ATB files, so the ReEDS baseline comes from this
+    # ReEDS plant_characteristics file.
     baseline_file: beccs_reference
 
 ## CCS retrofit upgrade inputs (scripts/ccs_retrofit_inputs.py) ##

@@ -85,6 +85,14 @@ def reeds_baseline_history(settings, tech, scenario, deflator):
     data = data.loc[data.technology.eq(tech) & data.scenario.eq(str(scenario))].copy()
     if data.empty:
         raise ValueError(f'Missing prepared ReEDS baseline for {tech}/{scenario}')
+    # A technology split by sub-technology writes only the series config.yaml lists under future_data.
+    listed = (settings['config']['processing'].get('smooth_cost_curves', {})
+              .get('technologies', {}).get(tech) or {}).get('future_data')
+    if isinstance(listed, dict):
+        dropped = sorted(set(data.series) - set(listed))
+        if dropped:
+            print(f"{tech}: ReEDS baseline series not listed in config.yaml are not written: {dropped}")
+        data = data.loc[data.series.isin(listed)].copy()
     data['value'] = converted_values(data, settings['history_dollar_year'], deflator)
     frame = data.pivot(index=['series', 'year'], columns='metric', values='value').reset_index()
     identity = identity_column(settings['techs'][tech])

@@ -780,11 +780,10 @@
     "historyModeByBeccsNoReal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["beccs_mod", "beccs_max"],
-      "description": "One history mode per beccs sub-technology; beccs_max is not in ATB and keeps the ReEDS baseline.",
+      "required": ["beccs_mod"],
+      "description": "One history mode per beccs sub-technology; beccs_max is not in ATB and is not written.",
       "properties": {
-        "beccs_mod": {"$ref": "#/definitions/historyModeWithoutReal"},
-        "beccs_max": {"const": "reeds_baseline"}
+        "beccs_mod": {"$ref": "#/definitions/historyModeWithoutReal"}
       }
     },
     "historyBeccs": {
@@ -801,10 +800,9 @@
     "futureDataByBeccs": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["beccs_mod", "beccs_max"],
+      "required": ["beccs_mod"],
       "properties": {
-        "beccs_mod": {"$ref": "#/definitions/atbFutureData"},
-        "beccs_max": {"const": "reeds_baseline"}
+        "beccs_mod": {"$ref": "#/definitions/atbFutureData"}
       }
     },
     "technologyBeccs": {

@@ -136,13 +136,9 @@ observed or calculated points before filling.
 | biopower | vom | biopower | backfill | - | - | - |
 | biopower | heatrate | biopower | backfill | - | - | - |
 | beccs | capcost | beccs_mod | unavailable | - | - | - |
-| beccs | capcost | beccs_max | reeds_baseline | - | - | - |
 | beccs | fom | beccs_mod | backfill | - | - | - |
-| beccs | fom | beccs_max | reeds_baseline | - | - | - |
 | beccs | vom | beccs_mod | backfill | - | - | - |
-| beccs | vom | beccs_max | reeds_baseline | - | - | - |
 | beccs | heatrate | beccs_mod | backfill | - | - | - |
-| beccs | heatrate | beccs_max | reeds_baseline | - | - | - |
 <!-- coverage:end -->
 
 ## Cost scope

@@ -77,8 +77,9 @@ processing:
     #   reeds_ratio    - ATB does not publish the series; it follows a reference ATB
     #                    series with the ratio from reeds_baseline.csv
     #   reeds_baseline - ATB does not publish the series; it keeps its ReEDS values
-    #                    (beccs_max)
-    # All ATB series of one technology must name the same file.
+    #                    (no series uses it now)
+    # All ATB series of one technology must name the same file. A series in the
+    # ReEDS baseline that is not listed here is not written.
     technologies:
       upv:
         historical_data:
@@ -343,24 +344,20 @@ processing:
         future_smoothing_treatments:
           smooth_projection_curve: false  # options: true / false
       # beccs_mod is ATB 2025 Biopower - 95% CCS (workbook). beccs_max is not
-      # in ATB, so it is retained from ReEDS beccs_reference.csv via reeds_baseline.csv.
+      # in ATB and is dropped: its ReEDS costs are inconsistent with the new
+      # 95% series, so it is not listed here and not written.
       beccs:
         historical_data:
           capcost:
             beccs_mod: unavailable  # options: reeds_baseline / backfill / unavailable
-            beccs_max: reeds_baseline  # options: reeds_baseline
           fom:
             beccs_mod: backfill  # options: reeds_baseline / backfill / unavailable
-            beccs_max: reeds_baseline  # options: reeds_baseline
           vom:
             beccs_mod: backfill  # options: reeds_baseline / backfill / unavailable
-            beccs_max: reeds_baseline  # options: reeds_baseline
           heatrate:
             beccs_mod: backfill  # options: reeds_baseline / backfill / unavailable
-            beccs_max: reeds_baseline  # options: reeds_baseline
         future_data:
           beccs_mod: atb_workbook  # options: atb_flatfile / atb_workbook
-          beccs_max: reeds_baseline  # options: reeds_baseline
         future_smoothing_treatments:
           smooth_projection_curve: false  # options: true / false
 

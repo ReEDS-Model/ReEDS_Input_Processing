@@ -705,7 +705,7 @@ def series_has_atb_data(final_group: pd.DataFrame, provenance: dict) -> bool:
     The answer is the technology's ``future_data`` config entry, which the
     formatter validates against the ATB mapping: ``atb_flatfile`` and
     ``atb_workbook`` series are projected by the current release, ``reeds_baseline``
-    ones (Gas-CT_aero, the old coal designs, beccs_max) are retained from the
+    ones (Gas-CT_aero, the old coal designs) are retained from the
     ReEDS baseline in inputs/historical/reeds_baseline.csv.
     """
     future_data = provenance["future_data"]
