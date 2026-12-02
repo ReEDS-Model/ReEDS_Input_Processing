@@ -273,6 +273,7 @@ def set_retire_years(nems,reeds_path,current_year,
     df_temp['EFDcd'] = 'CTN'
     df_temp['T_SYR'] = 2026
     df_temp['T_RYR'] = 2081
+    df_temp['coal_conversion'] = True
 
     nems_cleaned.loc[(nems_cleaned['FIPS']=='p26147') & (nems_cleaned['T_RYR'] > 2021) &
                      (nems_cleaned['T_PNM'].str.contains('Belle River')) &
