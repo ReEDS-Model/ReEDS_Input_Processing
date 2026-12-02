@@ -21,6 +21,9 @@ ornl_hydro_unit_ver = sys.argv[2]
 coal_plant_retirement = sys.argv[3]
 current_year = int(sys.argv[4])
 reeds_path = sys.argv[5]
+retire_wait_years = int(sys.argv[6])
+retire_spread_years = int(sys.argv[7])
+coal_unit_updates = sys.argv[8]
 
 # For debugging
 #reeds_path = '~/Documents/GitHub/ReEDS/public_ReEDS/ReEDS/'
@@ -28,6 +31,9 @@ reeds_path = sys.argv[5]
 #hydro_prjtype='EHA_FY22_post2009_prjtype.xlsx'
 #ornl_hydro_unit_ver='ORNL_EHAHydroUnit_PublicFY2024.xlsx'
 #coal_plant_retirement='EIA860_2025ER_CoalRetirements.csv'
+#retire_wait_years=8
+#retire_spread_years=10
+#coal_unit_updates='coal_unit_updates.csv'
 
 reeds_path = os.path.expanduser(reeds_path)
 sys.path.append(reeds_path)
@@ -46,7 +52,8 @@ gdbfinalname = 'ReEDS_generator_database_final_EIA-NEMS.csv'
 
 dfin = pd.read_csv(os.path.join('outputs','intermediate_outputs',gdbinputname), low_memory=False)
 
-df2 = set_retire_years(dfin,reeds_path, coal_plant_retirement,current_year)
+df2 = set_retire_years(dfin,reeds_path, coal_plant_retirement,current_year,
+                       retire_wait_years,retire_spread_years,coal_unit_updates)
 
 df2b = fix_upgrades(df2)
 
