@@ -349,7 +349,8 @@ def mergeAEOandEIA860M(aeo_data,eia860M_data,aeo_cols,eia_cols):
     nems_eia860_merged = nems_eia860_merged[nems_eia860_merged['status'].isin(status_to_keep)]
 
     # Keep units in all EIA860M sectors, including commercial and industrial generators
-    # (CHP and non-CHP). These units are not in AEO-NEMS, so they come from EIA860M only.
+    # (CHP and non-CHP). Almost none of the commercial and industrial units are in AEO-NEMS,
+    # so nearly all of them come from EIA860M only.
     # ReEDS load already includes the onsite "direct use" load these units serve.
     sector_to_keep = ['Electric Utility', 'IPP CHP', 'IPP Non-CHP',
                       'Commercial CHP', 'Commercial Non-CHP',
@@ -493,11 +494,17 @@ def flagCHP(nems_eia860):
     # ('IPP CHP', 'Commercial CHP', 'Industrial CHP') that burn fuel. EIA860M assigns
     # sectors by plant, so non-thermal units at CHP plants (e.g., solar, batteries,
     # hydro, wind) keep their plant's sector but are not flagged as CHP.
+    # Some CHP units are in a non-CHP sector (e.g., utility-owned CHP), so units that burn
+    # fuel are also flagged if 'CHP' starts a word in the plant name or is anywhere in the
+    # unit ID. 'Cogen' is not used because EIA860M lists many plants with that in their
+    # name as non-CHP.
     non_thermal_techs = ['battery_li','pv','pvb','csp-ns','wind-ons','wind-ofs',
                          'hydro','pumped-hydro','geothermal']
     sector = nems_eia860['sector'].fillna('')
-    nems_eia860['chp'] = (sector.str.contains('CHP') &
-                          ~sector.str.contains('Non-CHP') &
+    chp_sector = sector.str.contains('CHP') & ~sector.str.contains('Non-CHP')
+    chp_name = (nems_eia860['T_PNM'].astype(str).str.contains(r'\bCHP', case=False) |
+                nems_eia860['T_UID'].astype(str).str.contains('CHP', case=False))
+    nems_eia860['chp'] = ((chp_sector | chp_name) &
                           ~nems_eia860['tech'].isin(non_thermal_techs)).astype(int)
     return nems_eia860
 
@@ -557,7 +564,9 @@ def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
     nems_eia860_final.loc[(nems_eia860_final['tech']=='pvb') & (~nems_eia860_final['storage_duration'].isna()), 'tech'] = 'pvb_battery'
     nems_eia860_final.loc[(nems_eia860_final['tech']=='pvb') & (nems_eia860_final['storage_duration'].isna()), 'tech'] = 'pvb_pv'
 
-    # Drop tech = 'others' since they are all Flywheels
+    # Drop tech = 'others'. These are flywheels and the EIA860M 'All Other' technology, which
+    # is mostly waste heat and purchased steam. ReEDS has no matching tech for these, and
+    # using a fossil tech such as o-g-s would charge them for fuel they do not buy.
     nems_eia860_final = nems_eia860_final[nems_eia860_final['tech']!='others']
 
     # Rename all "pv" to "upv" and "geothermal" to "geohydro_allkm":
