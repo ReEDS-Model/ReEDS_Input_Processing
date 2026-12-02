@@ -127,7 +127,7 @@ def set_retire_years(nems,reeds_path,current_year,
     # =============================================================================
 
     ### Coal units that convert to gas
-    conversions = pd.read_csv(os.path.join('inputs','coal_retirements',coal_conversions),
+    conversions = pd.read_csv(os.path.join('inputs','coal_conversions',coal_conversions),
                               dtype={'T_UID':str})
     if conversions.duplicated(['T_PID','T_UID']).any():
         raise ValueError('The coal conversions file lists a unit more than once')
@@ -257,6 +257,9 @@ def set_retire_years(nems,reeds_path,current_year,
     df_temp['T_RYR'] = conversions['gas_retire_year'].fillna(
         conversions['gas_start_year'] + get_lifetime('o-g-s',lifetimes)).astype(int)
     df_temp['TRFURB'] = df_temp['T_SYR']
+    # Mark these units, since they keep the costs of the coal unit (see d_additional_inputs.py)
+    df_temp['coal_conversion'] = True
+    nems_cleaned['coal_conversion'] = False
     nems_cleaned = pd.concat([nems_cleaned, df_temp], axis=0)
     nems_cleaned = nems_cleaned.reset_index(drop=True)
 

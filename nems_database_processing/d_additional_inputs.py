@@ -141,10 +141,11 @@ closest_index_df = pd.DataFrame(
     columns=['from_index_VOM','from_index_FOM']
     )
 for i,row in noFVOM.iterrows():
-    # First, find units of similar tech, region:
+    # First, find units of similar tech, region. Do not copy from units in the
+    # coal conversions file, since they have coal unit costs:
     print(f'[{i: >5}]   [{row["tech"]}] {row["T_PNM"]}')
-    df_i = df6.loc[df6['tech'] == row['tech']]        
-    df_ir = df6.loc[(df6['tech'] == row['tech']) & (df6['FIPS'] == row['FIPS'])]
+    df_i = df6.loc[(df6['tech'] == row['tech']) & (df6['coal_conversion'] != True)]
+    df_ir = df_i.loc[df_i['FIPS'] == row['FIPS']]
     ## Fix FOM first, then VOM
     for OM in ['FOM','VOM']:
         T_OM = f'T_{OM}'

@@ -63,7 +63,7 @@ Retirement years are set in `d1_set_retire_years.py`, in this order:
 
 To update for a new year, change `current_year` in `run.sh`; the years above shift with it. To change the method, change `retire_wait_years` or `retire_spread_years` in `run.sh`. The script stops with an error if a rule in step 3 is broken or if a technology has no lifetime.
 
-Each row of `inputs/coal_retirements/coal_to_gas_conversions.csv` is a coal unit that converts to gas. The coal unit retires in `coal_retire_year`, and a gas steam (`o-g-s`) unit with the same capacity and heat rate starts in `gas_start_year`.
+Each row of `inputs/coal_conversions/coal_to_gas_conversions.csv` is a coal unit that converts to gas. The coal unit retires in `coal_retire_year`, and a gas steam (`o-g-s`) unit with the same capacity and heat rate starts in `gas_start_year`.
 * ReEDS retires units at the beginning of the year.
 * Leave `gas_retire_year` blank to use the gas start year plus the `o-g-s` lifetime.
 * When EIA860M shows that a unit no longer burns coal, the script skips its row and prints a note. Remove the row at the next update.
