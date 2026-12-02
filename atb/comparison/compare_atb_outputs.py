@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 from pathlib import Path
 import re
@@ -97,6 +98,10 @@ BASELINE_CATEGORY = "ReEDS baseline history"
 # (baseline_reference in settings.yaml): the reference times the ratio the two
 # have in the ReEDS baseline, and before that its own baseline rescaled to join.
 SCALED_CATEGORY = "Scaled from ATB (ReEDS baseline ratio)"
+# A value the formatter sets itself because ATB does not publish the metric
+# (zero variable O&M, the offshore supply-curve multiplier, battery fixed O&M
+# as a share of capital cost). The formatter lists them in pipeline_notes.json.
+ASSIGNED_CATEGORY = "Set by the pipeline (not in ATB)"
 
 PROVENANCE_COLORS = {
     BASELINE_CATEGORY: "#0072B2",
@@ -112,6 +117,7 @@ PROVENANCE_COLORS = {
     "ATB projection (raw)": "#6E6E6E",
     "ATB projection (smoothed)": "#E69F00",
     SCALED_CATEGORY: "#882255",
+    ASSIGNED_CATEGORY: "#1F3A93",
 }
 
 PROJECTION_CATEGORIES = {
@@ -613,6 +619,17 @@ def smoothing_provenance(settings: dict, generated_path: Path) -> dict:
     }
 
 
+def pipeline_notes(baseline_dir: Path, technology: str) -> dict:
+    """Return what the formatter noted for one technology.
+
+    ``assigned`` lists the metrics it set itself, and ``adjusted`` maps the
+    metrics it scaled from their ATB values to a short description.
+    """
+    note = Path(baseline_dir) / "pipeline_notes.json"
+    notes = json.loads(note.read_text()).get(technology, {}) if note.is_file() else {}
+    return {"assigned": notes.get("assigned", []), "adjusted": notes.get("adjusted", {})}
+
+
 def resolve_historical_mode(
     metric: str,
     final_group: pd.DataFrame,
@@ -744,6 +761,8 @@ def provenance_categories(
     provenance: dict,
 ) -> list[str]:
     """Label each final point by its exclusive data source or treatment."""
+    if metric in provenance.get("assigned_metrics", ()):
+        return [ASSIGNED_CATEGORY] * len(final_group)
     years = pd.to_numeric(final_group["t"], errors="raise").astype(int)
     # A series the current ATB no longer publishes is scaled from its reference
     # ATB series for every year at or after the boundary, or keeps the ReEDS
@@ -968,6 +987,8 @@ def plot_file_with_provenance(
 
     first_generated_path = next(iter(scenario_paths.values()))[0]
     provenance = smoothing_provenance(settings, first_generated_path)
+    notes = pipeline_notes(next(iter(scenario_paths.values()))[1].parent, provenance["technology"])
+    provenance["assigned_metrics"] = notes["assigned"]
     identifiers = sorted(set().union(*(
         set(series_columns(generated)) | set(series_columns(baseline))
         for generated, baseline in frames.values()
@@ -999,6 +1020,11 @@ def plot_file_with_provenance(
         len(labels),
         dollar_year,
     )
+
+    # A metric the formatter scaled from ATB says so under its panel title.
+    for metric, note in notes["adjusted"].items():
+        if metric in panels:
+            panels[metric].set_title(f"{panels[metric].get_title()}\n{note}", fontsize=10)
 
     present_categories = set()
     points_present = False
@@ -1360,6 +1386,75 @@ def plot_ccs_retrofit(settings: dict, generated_dir: Path, plot_dir: Path) -> bo
     return True
 
 
+def plot_ccs_retrofit_sources(settings: dict, generated_dir: Path, plot_dir: Path) -> bool:
+    """Plot the generated CCS retrofit files in the style of the per-technology source plots.
+
+    Years before the release's first ATB year hold that year's value, so they
+    are drawn as backfill; later years are the ATB retrofit data, with one
+    color and marker per scenario. Returns False when the files are missing.
+    """
+    rules = settings.get("ccs_retrofits", {})
+    yy = str(settings["atbyear"])[-2:]
+    suffixes = {scenario.lower(): suffix for scenario, suffix in rules.get("scenario_suffix", {}).items()}
+    scenarios = [scenario for scenario in SCENARIO_ORDER if scenario in suffixes]
+    multiplier_files = {scenario: f"upgrade_mult_atb{yy}_ccs_{suffixes[scenario]}.csv" for scenario in scenarios}
+    cost_files = {fuel: f"upgrade_costs_ccs_{fuel}.csv" for fuel in rules.get("fuels", {})}
+    if not rules or not all(
+        (generated_dir / name).is_file() for name in [*multiplier_files.values(), *cost_files.values()]
+    ):
+        return False
+    boundary = int(settings["config"]["processing"]["smooth_cost_curves"]["projection_start_year"])
+    deltas = pd.read_csv(
+        Path(settings["reedspath"]) / "inputs" / "upgrades" / "upgrade_link.csv", index_col="*TO"
+    )["DELTA"]
+    normalization = f"{rules['normalization_scenario']} in {rules['normalization_year']}"
+    titles = {
+        (kind, fuel): label.format(fuel=fuel)
+        for kind, label in (("multiplier", f"{{fuel}}: cost multiplier (1 = {normalization})"),
+                            ("cost", "{fuel}: retrofit capital cost (2004$/kW)"))
+        for fuel in cost_files
+    }
+    figure, panels = panel_grid(
+        f"ccs_retrofit_ATB_{settings['atbyear']}: final output vs. input data", list(titles.values())
+    )
+    for index, scenario in enumerate(scenarios):
+        colors = projection_colors(scenario, index)
+        multipliers = pd.read_csv(generated_dir / multiplier_files[scenario], index_col=0)
+        for fuel, mapping in rules["fuels"].items():
+            # Every upgrade row of a fuel carries the same multipliers; take the first.
+            row = next(name for name, delta in deltas.items() if re.search(mapping["delta_pattern"], delta))
+            costs = pd.read_csv(generated_dir / cost_files[fuel], index_col="t")
+            cost_column = next(column for column in costs.columns if column.rsplit("_", 1)[1] == scenario)
+            for kind, years, values in (
+                ("multiplier", multipliers.columns.astype(int).to_numpy(), multipliers.loc[row].to_numpy()),
+                ("cost", costs.index.to_numpy(), costs[cost_column].to_numpy()),
+            ):
+                axis = panels[titles[kind, fuel]]
+                categories = ["Backfill history" if year < boundary else "ATB projection (raw)" for year in years]
+                plot_colored_segments(axis, years, values, categories, "-", colors)
+                projected = years >= boundary
+                axis.scatter(
+                    years[projected], values[projected], s=26, marker=scenario_marker(scenario, index),
+                    facecolors=colors["ATB projection (raw)"], edgecolors="none", alpha=0.95, zorder=3,
+                )
+    for axis in panels.values():
+        axis.axvline(boundary, color="0.35", linestyle=":", linewidth=1.0, alpha=0.7)
+    handles = [
+        plt.Line2D([0], [0], color=PROVENANCE_COLORS["Backfill history"], linewidth=2.5, label="Backfill history"),
+    ] + [
+        plt.Line2D(
+            [0], [0], color=projection_colors(scenario, index)["ATB projection (raw)"], linewidth=2.5,
+            marker=scenario_marker(scenario, index), markeredgewidth=0, label=f"ATB projection ({scenario})",
+        )
+        for index, scenario in enumerate(scenarios)
+    ]
+    figure.legend(handles=handles, loc="outside lower center", ncol=len(handles), fontsize=8, frameon=False,
+                  handlelength=5.0, columnspacing=2.0)
+    figure.savefig(plot_dir / f"ccs_retrofit_ATB_{settings['atbyear']}.png", dpi=160, bbox_inches="tight")
+    plt.close(figure)
+    return True
+
+
 def plot_overview(summary: pd.DataFrame, plot_dir: Path, atb_year: int) -> None:
     """Plot file-level validation status and difference counts."""
     plot_data = summary.sort_values(
@@ -1637,6 +1732,7 @@ def main() -> None:
             include_overview=False,
             provenance_settings=settings,
         )
+        smoothing_plotted += plot_ccs_retrofit_sources(settings, generated_dir, smoothing_plot_dir)
         print(
             f"Wrote {smoothing_plotted} before/after smoothing plots to "
             f"{smoothing_plot_dir}"

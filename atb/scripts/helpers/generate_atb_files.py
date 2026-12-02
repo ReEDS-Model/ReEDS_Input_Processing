@@ -9,6 +9,7 @@ The script runs in the standard ReEDS environment (reeds2).
 ### --- IMPORTS ---
 ### ===========================================================================
 import argparse
+import json
 import os
 import numpy as np
 import pandas as pd
@@ -493,6 +494,16 @@ def _normalize_reeds_history(frame, tech, settings):
     return frame
 
 
+def record_assigned(settings, tech, *metrics):
+    """Note the metrics the formatter sets itself because ATB does not publish them."""
+    settings.setdefault('assigned_metrics', {}).setdefault(tech, set()).update(metrics)
+
+
+def record_adjusted(settings, tech, note, *metrics):
+    """Note the metrics the formatter scales from their ATB values, and how."""
+    settings.setdefault('adjusted_metrics', {}).setdefault(tech, {}).update(dict.fromkeys(metrics, note))
+
+
 def load_csp_cost_ratios(settings):
     """Read the shared historical/projection CSP configuration multipliers."""
     path = os.path.join(ATBDIR, 'inputs', 'manual',
@@ -643,6 +654,7 @@ def apply_offshore_cost_multipliers(tech, settings, df):
         )
     for metric in ("capcost", "fom"):
         df[metric] *= df["turbine"].map(multipliers[metric])
+    record_adjusted(settings, tech, "ATB x ReEDS offshore multiplier", "capcost", "fom")
     return df
 
 
@@ -1368,6 +1380,7 @@ def format_continuous_battery(tech, settings, df):
     fom_mult = 0.025
     battery_costs['fom'] = battery_costs['capcost'] * fom_mult
     battery_costs['fom_energy'] = battery_costs['capcost_energy'] * fom_mult
+    record_assigned(settings, tech, 'fom', 'fom_energy')
     battery_costs[['fom', 'fom_energy']] = battery_costs[
         ['fom', 'fom_energy']
     ].round(2)
@@ -1377,6 +1390,7 @@ def format_continuous_battery(tech, settings, df):
     if 'rte' not in df.columns:
         print("Warning: 'Round-Trip Efficiency' not found in ATB data for battery. Assigning default rte = 0.85.")
         df['rte'] = 0.85
+        record_assigned(settings, tech, 'rte')
     return df 
 
 def add_csp_techs(tech, settings, df, techcol='i'):
@@ -1424,6 +1438,8 @@ def add_csp_techs(tech, settings, df, techcol='i'):
     # come from the historic files and we want to preserve the newer ATB when available.
     tech_settings = settings['techs'][tech]
     df_out = df_out.drop_duplicates(subset=tech_settings['indexcols'], keep="last")
+    others = ', '.join(csp_ratios.loc[csp_ratios.base_tech == 0, 'type'])
+    record_adjusted(settings, tech, f"{others}: {base_csp_tech} x configuration ratio", *settings['cost_cols'])
 
     return df_out
 
@@ -1594,6 +1610,8 @@ def process_tech_file(atb_data, tech, settings, filenames, dollaryear, deflator,
         print(f"Adding columns {tech_settings['addcols']}")
         for col in tech_settings['addcols']:
             tech_data[col] = tech_settings['addcols'][col]
+            if isinstance(tech_settings['addcols'][col], (int, float)):
+                record_assigned(settings, tech, col)
 
     # rename columns as needed
     if 'renamecols' in tech_settings:
@@ -1622,6 +1640,7 @@ def process_tech_file(atb_data, tech, settings, filenames, dollaryear, deflator,
     if tech in zero_vom_techs and 'vom' not in tech_data_out.columns:
         print(f"Warning: 'Variable O&M' missing in ATB data for {tech}. Assigning vom = 0.0")
         tech_data_out['vom'] = 0.0
+        record_assigned(settings, tech, 'vom')
 
     # if processing continuous battery techs update energy cost data
     if 'battery' in tech:
@@ -1669,6 +1688,13 @@ def process_tech_file(atb_data, tech, settings, filenames, dollaryear, deflator,
             baseline_folder,
             output_label="temporary pre-smoothing",
         )
+        # The comparison plots read this to label the values that are not plain ATB data.
+        note = os.path.join(baseline_folder, 'pipeline_notes.json')
+        notes = json.load(open(note)) if os.path.isfile(note) else {}
+        notes[tech] = {'assigned': sorted(settings.get('assigned_metrics', {}).get(tech, [])),
+                       'adjusted': settings.get('adjusted_metrics', {}).get(tech, {})}
+        with open(note, 'w') as handle:
+            json.dump(notes, handle, indent=1)
 
     write_technology_outputs(
         tech_data_out,

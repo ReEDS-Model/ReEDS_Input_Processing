@@ -55,6 +55,7 @@ from compare_atb_outputs import (  # noqa: E402
     SCENARIO_ORDER,
     grouped_series,
     normalize_frame,
+    pipeline_notes,
     provenance_categories,
     resolve_historical_mode,
     series_columns,
@@ -491,6 +492,7 @@ def series_table(result: dict) -> pd.DataFrame:
     future_data = provenance["future_data"]
     raw_files = {kind: Path(settings[f"{kind}_path"]).name for kind in ATB_FUTURE_SOURCES.values()}
     unsmoothed = Path(settings.get("unsmoothed_output_dir") or UNSMOOTHED_DIR)
+    provenance["assigned_metrics"] = pipeline_notes(unsmoothed, provenance["technology"])["assigned"]
     history_file = _history_file_lookup(settings, provenance["technology"])
 
     def projection_file(group):

@@ -50,6 +50,7 @@ CATEGORY_COLORS = {
     "Unavailable placeholder": "#c7c7c7",
     "ReEDS baseline history": "#ff7f0e",
     "Scaled from ATB (ReEDS baseline ratio)": "#882255",
+    "Set by the pipeline (not in ATB)": "#1F3A93",
 }
 DASHES = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
 # Line color of a series that is identical in every scenario.

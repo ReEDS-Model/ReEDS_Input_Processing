@@ -41,10 +41,16 @@ the terminal.
 | dark red | scaled from a reference ATB series or rescaled ReEDS baseline, for series ATB does not publish |
 | pink | backfill |
 | gray | unavailable placeholder |
+| navy | set by the pipeline because ATB does not publish the metric (zero variable O&M, the offshore supply-curve multiplier, battery fixed O&M as 2.5% of capital cost) |
 | purple / dark gray / teal | raw ATB conservative / moderate / advanced |
 | gold | smoothed ATB projection |
 
-A dotted vertical line marks each series' ATB start year.
+The folder also holds `ccs_retrofit_ATB_<year>.png`, the CCS retrofit
+multipliers and costs in the same style.
+
+A dotted vertical line marks each series' ATB start year. A metric the
+pipeline scales from its ATB values (offshore cost multipliers, CSP
+configuration ratios) says so under its panel title.
 
 `python comparison/compare_atb_outputs.py` alone compares the files already
 in `output/` with ReEDS; it cannot make the before/after plots.
