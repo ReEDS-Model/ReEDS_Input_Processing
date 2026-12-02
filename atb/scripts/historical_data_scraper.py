@@ -411,6 +411,11 @@ def main():
                           force=args.force,
                           allow_insecure_ssl_fallback=config['raw_data'].get('allow_insecure_ssl_fallback', False))
     scrape_observations(config, force=args.force, no_download=args.no_download)
+    # The CCS retrofit cost files carry no year in their name, so the comparison
+    # plot reads the previous edition from the pinned ReEDS version.
+    for fuel in settings.get('ccs_retrofits', {}).get('fuels', {}):
+        reeds_source_file(config, f'inputs/upgrades/upgrade_costs_ccs_{fuel}.csv',
+                          force=args.force, no_download=args.no_download, optional=True)
     settings = copy.deepcopy(settings)
     settings['dollaryear'] = settings['history_dollar_year']
     deflator_relative = 'inputs/financials/deflator.csv'

@@ -22,10 +22,14 @@ the terminal.
   generated and the thick translucent line is ReEDS. Each side keeps its own
   dollar year, named in the title and on the axis. ReEDS files are the ATB
   vintage in `processing.reeds_atb_year`; beccs, which has no ATB file in
-  ReEDS, is compared with `beccs_reference.csv`.
+  ReEDS, is compared with `beccs_reference.csv`. Every generated scenario is
+  drawn; one that ReEDS does not carry (coal and gas advanced and
+  conservative) has no ReEDS line and is marked in the legend.
 - `plot_comparison/ccs_retrofit_ATB_<year>.png`: the CCS retrofit multipliers
-  and costs against the files in ReEDS `inputs/upgrades/`. It needs
-  `scripts/ccs_retrofit_inputs.py` to have run.
+  and costs against the previous edition in ReEDS `inputs/upgrades/`: the
+  newest older multiplier vintage, and the cost files of the pinned ReEDS
+  version (`reeds_source.ref`, fetched by `historical_data_scraper.py`). It
+  needs `scripts/ccs_retrofit_inputs.py` to have run.
 - `plot_component/`: one figure per technology, before vs. after smoothing.
   Lines are final values and dots are input values, colored by source:
 

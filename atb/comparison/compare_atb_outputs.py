@@ -1166,15 +1166,14 @@ def plot_file(
     Scenarios and sub-technology series share each panel: color is the
     scenario, line style is the series. Generated values are thin crisp lines
     drawn over the ReEDS reference, which is a thick translucent line, so a
-    match shows as a thin line centred in a halo.
+    match shows as a thin line centred in a halo. A scenario ReEDS does not
+    carry is still drawn, without a reference line.
     """
-    frames = {
-        scenario: (
-            normalize_frame(pd.read_csv(generated_path)),
-            normalize_frame(pd.read_csv(reeds_path)),
-        )
-        for scenario, (generated_path, reeds_path) in scenario_paths.items()
-    }
+    frames = {}
+    for scenario, (generated_path, reeds_path) in scenario_paths.items():
+        generated = normalize_frame(pd.read_csv(generated_path))
+        reeds = normalize_frame(pd.read_csv(reeds_path)) if reeds_path.is_file() else generated.iloc[0:0]
+        frames[scenario] = (generated, reeds)
     metrics = ordered_union(
         metric_columns(generated, reeds) for generated, reeds in frames.values()
     )
@@ -1254,8 +1253,11 @@ def plot_file(
         ),
     ]
     scenario_handles = [
-        plt.Line2D([0], [0], color=colors[scenario], linewidth=2, label=scenario)
-        for scenario in scenario_paths
+        plt.Line2D(
+            [0], [0], color=colors[scenario], linewidth=2,
+            label=scenario if reeds_path.is_file() else f"{scenario} (not in ReEDS)",
+        )
+        for scenario, (_, reeds_path) in scenario_paths.items()
     ]
     handles = source_handles + scenario_handles + series_handles(labels, series_styles)
     figure.legend(
@@ -1277,10 +1279,13 @@ def plot_file(
 
 
 def plot_ccs_retrofit(settings: dict, generated_dir: Path, plot_dir: Path) -> bool:
-    """Plot the generated CCS retrofit multipliers and costs against ReEDS inputs/upgrades.
+    """Plot the generated CCS retrofit multipliers and costs against the previous ReEDS edition.
 
-    ReEDS multipliers are read at the newest vintage it carries. Returns False
-    when the generated files are missing (scripts/ccs_retrofit_inputs.py not run).
+    ReEDS multipliers are read at the newest vintage older than the generated
+    one. The cost files carry no year in their name, so the copy of the pinned
+    ReEDS version in the scraper cache is read when it exists, and only the
+    columns of other editions are drawn. Returns False when the generated files
+    are missing (scripts/ccs_retrofit_inputs.py not run).
     """
     rules = settings.get("ccs_retrofits", {})
     yy = str(settings["atbyear"])[-2:]
@@ -1292,8 +1297,15 @@ def plot_ccs_retrofit(settings: dict, generated_dir: Path, plot_dir: Path) -> bo
         (generated_dir / name).is_file() for name in [*multiplier_files.values(), *cost_files.values()]
     ):
         return False
-    vintages = sorted(path.name.split("_")[2] for path in upgrades.glob("upgrade_mult_atb*_ccs_*.csv"))
+    vintages = sorted(
+        {path.name.split("_")[2] for path in upgrades.glob("upgrade_mult_atb*_ccs_*.csv")} - {f"atb{yy}"}
+    )
     vintage = vintages[-1] if vintages else None
+    source = settings["config"].get("reeds_source", {})
+    pinned = (
+        resolve_atb_path(source["cache_directory"]) / source["ref"] / "inputs" / "upgrades" if source else upgrades
+    )
+    cost_editions = set()
     deltas = pd.read_csv(upgrades / "upgrade_link.csv", index_col="*TO")["DELTA"]
     normalization = f"{rules['normalization_scenario']} in {rules['normalization_year']}"
     titles = {
@@ -1323,16 +1335,23 @@ def plot_ccs_retrofit(settings: dict, generated_dir: Path, plot_dir: Path) -> bo
                 table = pd.read_csv(path, index_col=0) if path.is_file() else pd.DataFrame()
                 if row in table.index:
                     draw("multiplier", fuel, table.columns.astype(int), table.loc[row].to_numpy(), scenario, reference)
-        for path, reference in ((generated_dir / cost_files[fuel], False), (upgrades / cost_files[fuel], True)):
+        previous = pinned / cost_files[fuel]
+        previous = previous if previous.is_file() else upgrades / cost_files[fuel]
+        for path, reference in ((generated_dir / cost_files[fuel], False), (previous, True)):
             if path.is_file():
                 table = pd.read_csv(path, index_col="t")
                 for column in table.columns:
-                    draw("cost", fuel, table.index, table[column], column.rsplit("_", 1)[1], reference)
+                    edition, scenario = column.rsplit("_", 1)
+                    if reference and edition == f"atb{yy}":
+                        continue
+                    if reference:
+                        cost_editions.add(edition)
+                    draw("cost", fuel, table.index, table[column], scenario, reference)
 
     handles = [
         plt.Line2D([0], [0], color="0.25", linewidth=1.4, label=f"Generated ATB {settings['atbyear']}"),
         plt.Line2D([0], [0], color="0.25", linewidth=5, alpha=0.3,
-                   label=f"ReEDS ({vintage or 'no'} multipliers, current cost files)"),
+                   label=f"ReEDS ({vintage or 'no'} multipliers, {', '.join(sorted(cost_editions)) or 'no'} costs)"),
     ] + [plt.Line2D([0], [0], color=scenario_color(scenario, 0), linewidth=2, label=scenario) for scenario in suffixes]
     figure.legend(handles=handles, loc="outside lower center", ncol=len(handles), fontsize=8, frameon=False,
                   handlelength=5.0, columnspacing=2.0)
@@ -1444,21 +1463,20 @@ def write_plots(
         scenario_paths = {}
         for scenario, generated_path in scenarios.items():
             reeds_path = reeds_dir / reeds_filename(generated_path.name, atb_year, reeds_year, baseline_files)
-            if reeds_path.exists():
+            # The generated files are the benchmark of the comparison plots:
+            # a scenario ReEDS does not carry is drawn without a reference.
+            if reeds_path.exists() or provenance_settings is None:
                 scenario_paths[scenario] = (generated_path, reeds_path)
         if not scenario_paths:
             continue
         if provenance_settings is None:
-            reference_years = {
-                reference_dollar_years.get(reeds_path.stem)
-                for _, reeds_path in scenario_paths.values()
-            } - {None}
+            reeds_stems = {reeds_path.stem for _, reeds_path in scenario_paths.values() if reeds_path.exists()}
+            reference_years = {reference_dollar_years.get(stem) for stem in reeds_stems} - {None}
             reference_dollar_year = (
                 reference_years.pop() if len(reference_years) == 1 else None
             )
             reference = dashed_label
-            reeds_stems = {reeds_path.stem for _, reeds_path in scenario_paths.values()}
-            if reeds_stems <= set((baseline_files or {}).values()):
+            if reeds_stems and reeds_stems <= set((baseline_files or {}).values()):
                 reference = "ReEDS " + ", ".join(sorted(reeds_stems))
             if reference_dollar_year is not None:
                 reference = f"{reference} ({reference_dollar_year}$)"
