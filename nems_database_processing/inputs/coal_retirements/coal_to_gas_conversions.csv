@@ -1,0 +1,8 @@
+T_PNM,T_PID,T_UID,coal_retire_year,gas_start_year,gas_retire_year,notes,source
+Naughton,4162,1,2026,2026,2040,Stopped coal 12/31/2025; gas operation expected spring 2026; gas unit retires 1/1/2040,https://www.pacificorp.com/content/dam/pcorp/documents/en/pacificorp/energy/integrated-resource-plan/2025-irp/2025_IRP_Update.pdf
+Naughton,4162,2,2026,2026,,Stopped coal 12/31/2025; gas operation expected spring 2026; no retirement through 2045,https://www.pacificorp.com/content/dam/pcorp/documents/en/pacificorp/energy/integrated-resource-plan/2025-irp/2025_IRP_Update.pdf
+Dave Johnston,4158,1,2029,2029,2040,Gas conversion in 2029; gas unit retires 1/1/2040. PacifiCorp is also evaluating staying on coal,https://www.pacificorp.com/content/dam/pcorp/documents/en/pacificorp/energy/integrated-resource-plan/2025-irp/2025_IRP_Update.pdf
+Dave Johnston,4158,2,2029,2029,2044,Gas conversion in 2029; gas unit retires 1/1/2044. PacifiCorp is also evaluating staying on coal,https://www.pacificorp.com/content/dam/pcorp/documents/en/pacificorp/energy/integrated-resource-plan/2025-irp/2025_IRP_Update.pdf
+Welsh,6139,1,2028,2028,,Gas conversion estimated May 2028. Texas approved in 2026; Louisiana and Arkansas approval also required,https://interchange.puc.texas.gov/Documents/57376_144_1682166.PDF
+Welsh,6139,3,2028,2028,,Gas conversion estimated November 2027. Texas approved in 2026; Louisiana and Arkansas approval also required,https://interchange.puc.texas.gov/Documents/57376_144_1682166.PDF
+Coleto Creek,6178,1,2027,2027,,Coal reportedly ended September 2026 (not confirmed in the full filing); gas repowering planned; gas start year assumed,https://www.sec.gov/Archives/edgar/data/0001692819/000169281926000025/vistra-20260930.htm

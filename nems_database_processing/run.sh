@@ -21,11 +21,8 @@ ornl_hydro_unit_ver='ORNL_EHAHydroUnit_PublicFY2024.xlsx'
 hydro_dispatchability='EHA_dispatchability.csv'
 hydro_prjtype='EHA_FY22_post2009_prjtype.xlsx'
 
-# Specify coal plant retirement file:
-coal_plant_retirement='EIA860_2025ER_CoalRetirements.csv'
-
-# Specify coal units that have newer information than the coal plant retirement file:
-coal_unit_updates='coal_unit_updates.csv'
+# Specify file of coal units that convert to gas:
+coal_conversions='coal_to_gas_conversions.csv'
 
 # Specify how to retire operating units that have no announced retire year and are near or past
 # the end of their lifetime: none retire for retire_wait_years after current_year, then
@@ -38,5 +35,5 @@ retire_spread_years=10
 python a_data_cleaning.py "$aeo_file" "$eia860M_ver_mon" "$eia860M_ver_year" "$current_year"
 python b_geospatial_mapping.py "$reeds_path"
 python c_hydro_classification.py "$ornl_hydro_plant_ver" "$hydro_dispatchability"
-python d_additional_inputs.py "$hydro_prjtype" "$ornl_hydro_unit_ver" "$coal_plant_retirement" "$current_year" "$reeds_path" "$retire_wait_years" "$retire_spread_years" "$coal_unit_updates"
+python d_additional_inputs.py "$hydro_prjtype" "$ornl_hydro_unit_ver" "$current_year" "$reeds_path" "$retire_wait_years" "$retire_spread_years" "$coal_conversions"
 python e_comparison_plotting.py "$reeds_path"

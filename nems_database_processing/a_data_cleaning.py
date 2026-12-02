@@ -8,6 +8,7 @@ import sys
 import os
 import pandas as pd
 import numpy as np
+from d1_set_retire_years import OPERATING_STATUS
 
 ################################### MAIN FUNCTION ###################################
 # This script does the following:
@@ -510,14 +511,22 @@ def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
     # but there is only one row with original start year and no TVIN in EIA860M. So during
     # merging, EIA860M might override start years and retire years for these units.
     # As a result, here we put back the start years and retire years of these units to
-    # original values in AEO-NEMS
+    # original values in AEO-NEMS.
     nems_eia_upgrades = nems_eia860[(nems_eia860['TVIN']==6)| (nems_eia860['TVIN']==7)]
     aeo_orig = aeo_orig[(aeo_orig['TVIN']==6) | (aeo_orig['TVIN']==7)]
     aeo_orig = aeo_orig.rename(columns={'T_SYR':'T_SYR_aeo','T_RYR':'T_RYR_aeo'})
     aeo_orig = aeo_orig[['T_PID','T_UID','TVIN','T_SYR_aeo','T_RYR_aeo']]
     aeo_orig = aeo_orig.drop_duplicates()
     nems_eia_upgrades = nems_eia_upgrades.merge(aeo_orig, on=['T_PID','T_UID','TVIN'], how='left')
-    nems_eia_upgrades[['T_SYR','T_RYR']] = nems_eia_upgrades[['T_SYR_aeo','T_RYR_aeo']]
+    # The exception is refurbished units (TVIN=7) that are running: these keep the EIA860M retire
+    # year (9999 if EIA860M has none), like other units. Their start year is still from AEO-NEMS.
+    # A retire year before the refurbishment is for the old unit, so it is not used here.
+    use_eia_retire = ((nems_eia_upgrades['TVIN']==7) &
+                      (nems_eia_upgrades['eia860']==1) &
+                      nems_eia_upgrades['status'].isin(OPERATING_STATUS) &
+                      (nems_eia_upgrades['T_RYR'] > nems_eia_upgrades['T_SYR_aeo']))
+    nems_eia_upgrades['T_SYR'] = nems_eia_upgrades['T_SYR_aeo']
+    nems_eia_upgrades['T_RYR'] = nems_eia_upgrades['T_RYR'].where(use_eia_retire,nems_eia_upgrades['T_RYR_aeo'])
     nems_eia_upgrades = nems_eia_upgrades.drop(columns=['T_SYR_aeo','T_RYR_aeo'])
 
     nems_eia860 = pd.concat([nems_eia_non_upgrades, nems_eia_upgrades],ignore_index=True)
