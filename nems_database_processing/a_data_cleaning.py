@@ -182,7 +182,9 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status):
     # units here since other storage techs do not have energy capacity for most units
     storage_cats = ['Batteries','Flywheels',
                     'Natural Gas with Compressed Air Storage',
-                    'Hydroelectric Pumped Storage']
+                    # 'Hydroelectric Pumped Storage'
+                    ]
+    psh_cat = ['Hydroelectric Pumped Storage']
     if status == 'Operating':
         storage_data = eia860M_data[(eia860M_data['Technology']=='Batteries') & 
                                     (eia860M_data['Operating Year']>=current_year-5)].dropna(
@@ -190,13 +192,15 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status):
         storage_data['storage_duration'] = storage_data['Nameplate Energy Capacity (MWh)']/storage_data['Nameplate Capacity (MW)']
         # Weighted storage duration
         storage_duration = sum(storage_data['storage_duration']*storage_data['Nameplate Capacity (MW)']/storage_data['Nameplate Capacity (MW)'].sum())
+        # Assign storage duration to existing PSH units
 
     if status == 'Planned':
+        # Assign storage duration to planned PSH units
         eia860M_data.loc[eia860M_data['Technology'].isin(storage_cats),
                          'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
 
     # Assign energy capacity to all (planned & operating) storage units that have missing values:
-    eia860M_data.loc[(eia860M_data['Technology'].isin(storage_cats)) &
+    eia860M_data.loc[(eia860M_data['Technology'].isin([storage_cats+psh_cat])) &
                      (eia860M_data['Nameplate Energy Capacity (MWh)'].isna()),
                      'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
     
