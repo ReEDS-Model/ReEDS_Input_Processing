@@ -95,13 +95,27 @@ def write_profile_to_h5(df, filename, outfolder, compression_opts=4):
         return df
 
 
-def read_hierarchy(hierarchy_path, default=None):
+def read_hierarchy(hierarchy_path, default=None, column='st'):
     """Read regions from hierarchy.csv file.
+
+    Parameters
+    ----------
+    hierarchy_path : str or None
+        Path to hierarchy.csv file
+    default : list, optional
+        Default regions to use if file not found
+    column : str
+        Column name to read regions from (default: 'st' for states)
+
+    Returns
+    -------
+    list
+        List of unique region identifiers from specified column
     """
     if hierarchy_path and os.path.exists(hierarchy_path):
         df = pd.read_csv(hierarchy_path)
-        if 'r' in df.columns:
-            return df['r'].unique().tolist()
+        if column in df.columns:
+            return sorted(df[column].unique().tolist())
     return default or []
 
 

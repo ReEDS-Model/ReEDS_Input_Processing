@@ -16,7 +16,7 @@ import sys
 _package_parent = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if _package_parent not in sys.path:
     sys.path.insert(0, _package_parent)
-from generate_dr_data.io import write_profile_to_h5, read_hierarchy  # noqa: E402
+from generate_dr_data.io import write_profile_to_h5, read_hierarchy 
 
 #%%
 

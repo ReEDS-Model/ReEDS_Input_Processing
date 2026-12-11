@@ -27,7 +27,7 @@ This will:
 - Use all years from 2007-2013 and 2016-2023
 - Defer hours: 16:00-19:00 (4 PM to 7 PM)
 - Payback hours: 12:00-15:00 (12 PM to 3 PM)
-- Read regions from hierarchy.csv
+- Regions: All states (st column) from hierarchy.csv
 - Create files: `increase_profile_ex_dr.h5` and `decrease_profile_ex_dr.h5`
 
 ### Custom Parameters
@@ -54,9 +54,10 @@ python run_generate_dr_shape.py \
   - Default: 12:00-15:00
   - Example: 10:00-14:00
 
-- `--regions REGIONS` - Comma-separated list of region identifiers
-  - Default: Read from hierarchy.csv
+- `--regions REGIONS` - Comma-separated list of state codes (from 'st' column in hierarchy.csv)
+  - Default: All states from hierarchy.csv (sorted alphabetically)
   - Example: CA,TX,NY,IL
+  - Note: Columns in output profiles will be named as `dr_shape_1|{state}` (e.g., `dr_shape_1|CA`)
 
 - `--filename NAME` - Prefix for output filenames
   - Default: ex_dr
@@ -69,12 +70,13 @@ You can also import and use the module directly in Python:
 ```python
 from generate_dr_shape import main
 
-# Generate with defaults
+# Generate with defaults (all states from hierarchy.csv)
 main()
 
 # Generate with custom parameters
 result = main(
     weather_years=[2010, 2015, 2020],
+    model_years=[2026, 2030, 2040],
     defer_hours='14:00-18:00',
     payback_hours='10:00-14:00',
     regions=['CA', 'TX', 'NY'],
@@ -85,27 +87,29 @@ result = main(
 increase_profile = result['increase_profile']
 decrease_profile = result['decrease_profile']
 print(f"Output path: {result['output_path']}")
+print(f"Increase profile columns: {increase_profile.columns.tolist()}")
+print(f"Increase profile shape: {increase_profile.shape}")
 ```
 
 ## Output Format
 
 The generated h5 files follow the ReEDS h5 format:
 
-- **Index**: Index with datetime
-- **Columns**: Region identifiers (e.g., CA, TX, NY)
+- **Index**: datetime index (one entry per hour for each weather year in each model year)
+- **Columns**: State-based DR shape identifiers (e.g., `dr_shape_1|CA`, `dr_shape_1|TX`, `dr_shape_1|NY`)
 - **Data**: Normalized shape values (float32)
-  - Increase profile: +1.0 during defer, -0.33 during payback, 0.0 otherwise
-  - Decrease profile: -1.0 during defer, +0.33 during payback, 0.0 otherwise
+  - Increase profile: +1.0 during defer hours, -0.33 during payback hours, 0.0 otherwise
+  - Decrease profile: -1.0 during defer hours, +0.33 during payback hours, 0.0 otherwise
+  - Pattern repeats for each weather year in each model year
 
 ### Example Structure
 
 ```
 h5 file: increase_profile_ex_dr.h5
-├── index_0: year values [2007, 2007, ..., 2023]
-├── index_1: datetime values [2007-01-01T00:00:00, ...]
-├── index_names: ['year', 'datetime']
-├── columns: ['CA', 'TX', 'NY', ...]
-└── data: [shape values for each hour/region]
+├── index_0: datetime values [2007-01-01T00:00:00, 2007-01-01T01:00:00, ..., 2007-12-31T23:00:00, 2008-01-01T00:00:00, ...]
+├── index_names: ['datetime']
+├── columns: ['dr_shape_1|CA', 'dr_shape_1|TX', 'dr_shape_1|NY', ...]
+└── data: [shape values for each hour/state]
 ```
 
 ## Output Location
