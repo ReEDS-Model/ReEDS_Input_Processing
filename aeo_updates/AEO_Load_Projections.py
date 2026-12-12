@@ -1,7 +1,8 @@
 # This script creates state-level demand multiplier files for AEO scenarios.
 #
 # For historical years (2010-lastyear), state-level demand is derived from
-# EIA retail electricity sales and behind-the-meter PV generation (via EIA API).
+# EIA retail electricity sales, behind-the-meter PV generation, and direct use
+# (via EIA API).
 #
 # For projected years (lastyear+1 through 2050), demand growth is computed from:
 #   - AEO electricity consumption CSVs (outputs/ folder, by census division, in quads)
@@ -9,6 +10,8 @@
 #     commercial, by census division, in trillion Btu)
 # These two are added to reconstruct gross electricity demand, then normalized to the
 # first AEO projected year so the historical and projected series join cleanly.
+# Each state's direct use instead grows with national AEO direct use excluding rooftop
+# PV (via EIA API), because AEO does not report direct use by census division.
 
 import os
 import pandas as pd
@@ -131,16 +134,19 @@ scenario_config = [
         'name': 'Counterfactual Baseline',
         'elec_csv': os.path.join('outputs', f'AEO_CB2026_{AEO_year}_electricity_consumption.csv'),
         'dgpv_sheet': 'AEO2026 Counterfactual Baseline',
+        'aeo_scenario': f'cb{AEO_year}',
     },
     {
         'name': 'High Economic Growth',
         'elec_csv': os.path.join('outputs', f'AEO_HM2026_{AEO_year}_electricity_consumption.csv'),
         'dgpv_sheet': 'AEO2026 High Economic Growth',
+        'aeo_scenario': f'hm{AEO_year}',
     },
     {
         'name': 'Low Economic Growth',
         'elec_csv': os.path.join('outputs', f'AEO_LM2026_{AEO_year}_electricity_consumption.csv'),
         'dgpv_sheet': 'AEO2026 Low Economic Growth',
+        'aeo_scenario': f'lm{AEO_year}',
     },
 ]
 
@@ -175,13 +181,28 @@ df_pv3 = df_pv2.groupby(by=['year', 'stateid']
 # Rename value column to generation
 df_pv3.rename(columns={'value':'pvgen'}, inplace=True)
 
-# Combine retail sales and behind-the-meter PV generation
-df_combined = df_retail.merge(df_pv3, on=['year', 'stateid'], how='left').fillna(0)
+# Collect state-level direct use (electricity generated and used on site, mostly
+# industrial CHP; does not include small-scale PV) from State Electricity Profiles via EIA API
+url_du = create_EIA_url(api_key, 'state-electricity-profiles/source-disposition',
+                        ['direct-use'], {}, freq='annual', start=2010)
+df_du = retrieve_EIA_data(url_du)
+df_du = df_du.rename(columns={'state':'stateid'})[['year', 'stateid', 'direct-use']].copy()
+df_du.replace({'stateid': 'DC'}, 'MD', inplace=True)
+# Convert MWh to million kWh to match retail sales and PV generation
+df_du['directuse'] = pd.to_numeric(df_du['direct-use'], errors='coerce').fillna(0) / 1000
+df_du = df_du.groupby(by=['year', 'stateid'])['directuse'].sum().reset_index(drop=False)
 
-# Add load column (sales + pv generation)
-df_combined['load'] = df_combined['sales'] + df_combined['pvgen']
-# Drop sales and pvgen columns
-df_combined.drop(columns=['sales', 'pvgen'], inplace=True)
+# Combine retail sales, behind-the-meter PV generation, and direct use
+df_combined = (df_retail.merge(df_pv3, on=['year', 'stateid'], how='left')
+               .merge(df_du, on=['year', 'stateid'], how='left').fillna(0))
+
+# Add load column (sales + pv generation + direct use)
+df_combined['load'] = df_combined['sales'] + df_combined['pvgen'] + df_combined['directuse']
+# Direct use share of each state's load in lastyear (direct use is projected separately below)
+df_lastyear = df_combined[df_combined['year'] == lastyear].set_index('stateid')
+du_share = df_lastyear['directuse'] / df_lastyear['load']
+# Drop sales, pvgen, and directuse columns
+df_combined.drop(columns=['sales', 'pvgen', 'directuse'], inplace=True)
 
 # Build demand ratios from AEO electricity consumption + DGPV for each scenario.
 # Ratios are normalized so that the first AEO projected year = 1.0 for each cendiv.
@@ -221,6 +242,25 @@ demand_ratios = pd.concat(all_ratios, ignore_index=True)
 # Drop duplicate lastyear rows (historical block already added lastyear = 1.0)
 demand_ratios = demand_ratios.drop_duplicates(subset=['scenario', 'cendiv', 'year'], keep='last')
 
+# Build direct use growth ratios for each scenario, normalized to 1.0 in aeo_first_year.
+# AEO reports direct use only nationally (Table 8, billion kWh), and it includes rooftop PV
+# used on site (already counted above). So subtract residential and commercial generation
+# for own use (Tables 4 and 5, quads), which is almost all rooftop PV.
+du_total = 'cnsm_NA_elep_NA_dru_NA_usa_blnkwh'
+du_resd, du_comm = 'gen_NA_resd_gfo_elc_NA_usa_qbtu', 'gen_NA_comm_NA_gfo_elc_usa_qbtu'
+url_du_aeo = (f'https://api.eia.gov/v2/aeo/{AEO_year}/data?api_key={api_key}&data[]=value'
+              + ''.join(f'&facets[seriesId][]={s}' for s in [du_total, du_resd, du_comm])
+              + ''.join(f"&facets[scenario][]={cfg['aeo_scenario']}" for cfg in scenario_config))
+df_du_aeo = retrieve_EIA_data(url_du_aeo)
+df_du_aeo['value'] = pd.to_numeric(df_du_aeo['value'])
+df_du_aeo = df_du_aeo.pivot_table(index=['scenario', 'year'], columns='seriesId', values='value')
+# Convert quads to billion kWh (3412 Btu/kWh) before subtracting
+du_ratios = df_du_aeo[du_total] - (df_du_aeo[du_resd] + df_du_aeo[du_comm]) * 1e6 / 3412
+du_ratios = (du_ratios.div(du_ratios.xs(aeo_first_year, level='year'), level='scenario')
+             .rename('du_ratio').reset_index())
+du_ratios['scenario'] = du_ratios['scenario'].map(
+    {cfg['aeo_scenario']: cfg['name'] for cfg in scenario_config})
+
 # Normalize load by 2010 load
 df_load_2010 = df_combined[df_combined['year'] == 2010][['stateid', 'load']].rename(columns={'load':'load_2010'})
 df_load = df_combined.merge(df_load_2010, on='stateid', how='left')
@@ -255,8 +295,16 @@ df_loadtot = df_load3.merge(demand_ratios, on=['year', 'cendiv'], how='left')
 # Check stateid = "ND" for verification
 df_check = df_loadtot[df_loadtot['stateid'] == 'ND'].copy()
 
-# Combine loadmult and ratio to get final ratio
-df_loadtot['multiplier'] = df_loadtot['loadmult'] * df_loadtot['ratio']
+# Add direct use share and growth ratios (ratio = 1.0 for historical years)
+df_loadtot = df_loadtot.merge(du_ratios, on=['scenario', 'year'], how='left')
+df_loadtot.loc[df_loadtot['year'] < aeo_first_year, 'du_ratio'] = 1.0
+df_loadtot['du_share'] = df_loadtot['stateid'].map(du_share)
+
+# Combine loadmult and ratio to get final ratio. Sales + PV follow the census division
+# AEO ratio; direct use follows the national direct use ratio.
+df_loadtot['multiplier'] = df_loadtot['loadmult'] * (
+    (1 - df_loadtot['du_share']) * df_loadtot['ratio']
+    + df_loadtot['du_share'] * df_loadtot['du_ratio'])
 df_loadtot.drop(columns=['loadmult','ratio','cendiv'], inplace=True)
 # Rename stateid to r
 df_loadtot.rename(columns={'stateid':'r'}, inplace=True)
