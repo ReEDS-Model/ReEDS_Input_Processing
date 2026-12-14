@@ -172,10 +172,10 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
         - Formatting to align with the AEO-NEMS PLTF860 database (column renaming, adding wst)
     """
     
-    def _calculate_operating_psh_energy_capacity(eia860M_data,verbose=verbose):
+    def _assign_operating_psh_energy_capacity(eia860M_data,verbose=verbose):
         """
-        Calculates energy capacity of existing PSH units based on plant-level storage durations
-        from /psh/data/GESDB_Projects_complete RS_v3_fromORNL.xlsx
+        Assign energy capacity values of operating PSH units based on data from 
+        /psh/data/GESDB_Projects_complete RS_v3_fromORNL.xlsx
         
         A 3-step process is employed for matching storage durations to the generator database plants:
             1. Match plants based on the "short name" in the GESDB database
@@ -213,25 +213,21 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
             print("   - Manually-matched PSH plants:")
             for key,val in dict_plant_match.items(): print(f"     - {key} -> {val}")
             
-        # Check no more plants with missing mapping
+        # Check for plants with missing mapping before replacing energy capacity data
         missing_match = psh_units.loc[psh_units['matched_name'].isna()]
         assert len(missing_match)==0, (f"There are still {len(missing_match)} operating PSH plants that must be matched with data from GESDB."
             "\nRun a_data_cleaning.py with verbose=True to identify unmatched plants."
         )
-        psh_merged = (
-            pd.merge(psh_units.reset_index(names='orig_index'), psh_data[['Title_short','Duration']], left_on='matched_name', right_on='Title_short', how='left')
-            .drop(columns=['matched_name','Title_short'])
-        ).rename({'Duration':'storage_duration'}, axis=1)
-        
-        # Calculate energy capacity of operating PSH units
-        psh_merged.loc[psh_merged['Technology'].isin(psh_cat),
-                                  'Nameplate Energy Capacity (MWh)'] = psh_merged['Net Summer Capacity (MW)'] * psh_merged['storage_duration']
-        
+        # Calculate energy capacities based on the fractional capacity of each unit in a plant
+        for plant in psh_units['matched_name'].unique():
+            plant_units = psh_units.loc[psh_units['matched_name']==plant].copy()
+            plant_units['cap_frac'] = plant_units['Nameplate Capacity (MW)']/plant_units['Nameplate Capacity (MW)'].sum()
+            plant_units['Nameplate Energy Capacity (MWh)'] = plant_units['cap_frac'] * psh_data.set_index('Title_short').loc[plant,'Energy (MWh)']
+            psh_units.update(plant_units.drop('cap_frac', axis=1))
         # Update original dataframe with operating PSH unit durations
-        eia860M_data['storage_duration'] = np.nan
-        eia860M_data.update(psh_merged.set_index('orig_index'))
+        eia860M_data.update(psh_units)
 
-        return eia860M_data.drop(columns=['storage_duration'])
+        return eia860M_data
 
     def _match_plant_names(units, data, units_col='Plant Name', data_col='Title_short',
                         out_col='matched_name', strip_strings=[], cutoff=0.6, verbose=verbose):
@@ -320,17 +316,18 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
         storage_data['storage_duration'] = storage_data['Nameplate Energy Capacity (MWh)']/storage_data['Nameplate Capacity (MW)']
         # Weighted storage duration
         storage_duration = sum(storage_data['storage_duration']*storage_data['Nameplate Capacity (MW)']/storage_data['Nameplate Capacity (MW)'].sum())
-        eia860M_data = _calculate_operating_psh_energy_capacity(eia860M_data,verbose=verbose)
+        # Assign energy capacities for all operating PSH units 
+        eia860M_data = _assign_operating_psh_energy_capacity(eia860M_data,verbose=verbose)
     if status == 'Planned':
         eia860M_data.loc[eia860M_data['Technology'].isin(non_psh_cats),
-                         'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
+                         'Nameplate Energy Capacity (MWh)'] = eia860M_data['Nameplate Capacity (MW)'] * storage_duration
 
-    # Assign energy capacity to all (planned & operating) non-PSH storage units that have missing values:
-    eia860M_data.loc[(eia860M_data['Technology'].isin(non_psh_cats)) &
+    # Assign energy capacity to all (planned & operating) storage units that have missing values:
+    eia860M_data.loc[(eia860M_data['Technology'].isin(non_psh_cats+psh_cat)) &
                      (eia860M_data['Nameplate Energy Capacity (MWh)'].isna()),
-                     'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
+                     'Nameplate Energy Capacity (MWh)'] = eia860M_data['Nameplate Capacity (MW)'] * storage_duration
     # Calculate durations for all storage technologies
-    eia860M_data['Storage Duration'] = eia860M_data['Nameplate Energy Capacity (MWh)']/eia860M_data['Net Summer Capacity (MW)']
+    eia860M_data['Storage Duration'] = eia860M_data['Nameplate Energy Capacity (MWh)']/eia860M_data['Nameplate Capacity (MW)']
     eia860M_data['Storage Duration'] = eia860M_data['Storage Duration'].round(2)
     eia860M_data = eia860M_data[eia860M_data['Plant ID'].notna()]
 
@@ -624,7 +621,7 @@ def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
                            (nems_eia860_final['Description'].str.contains('Solar'))),'tech'] = 'pv'
     
     # Add energy capacity column:
-    nems_eia860_final['energy_capacity_MWh'] = nems_eia860_final['storage_duration'] * nems_eia860_final['TC_SUM']
+    nems_eia860_final['energy_capacity_MWh'] = nems_eia860_final['storage_duration'] * nems_eia860_final['TC_NP']
 
     ## For pvb units:
     # If pvb units have energy cap (assigned as batteries in EIA860), rename their tech as pvb_battery
