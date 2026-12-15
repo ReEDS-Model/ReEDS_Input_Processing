@@ -73,7 +73,7 @@ python run_generate_dr_shed.py \
 ### Available Options
 
 - `--weather-years YEARS` - Comma-separated list of years to use for weather patterns
-  - Default: 2007,2008,2009,2010,2011,2012,2013,2015,2016,2017,2018,2019,2020,2021,2022,2023
+  - Default: 2007,2008,2009,2010,2011,2012,2013,2016,2017,2018,2019,2020,2021,2022,2023
 
 - `--model-years YEARS` - Comma-separated list of model years to generate data for
   - Default: 2026,2027,...,2050
@@ -398,6 +398,16 @@ python run_generate_dr_shed.py \
     --dr-fom 0.2 \
     --dr-vom 0.15
 ```
+
+# Multi-region with specific regions to extract
+python generate_dr_shed.py \
+  --multi-region \
+  --region-sources MISO ERCOT PJM SPP ISONE NYISO\
+  --filename shed_EI_partial
+  --dr-capcost 100000 \
+  --dr-data-path "../regional_reported_dr/installed_dr_ferc.csv"
+
+python generate_dr_shed.py --multi-region --region-sources MISO ERCOT PJM SPP ISONE NYISO --dr-capcost 100000 --dr-data-path "../regional_reported_dr/installed_dr_ferc.csv" --filename shed_EI_partial_5pct_100k
 
 ## Integration with ReEDS
 

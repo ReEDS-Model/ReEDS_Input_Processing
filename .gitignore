@@ -53,3 +53,4 @@ zones/*/*.gpkg
 demand_response/generate_dr_data/shape/reeds_dr_data
 demand_response/generate_dr_data/shed/reeds_dr_data
 demand_response/generate_dr_data/shed/example_reeds_inputs
+demand_response/generate_dr_data/shed/output
