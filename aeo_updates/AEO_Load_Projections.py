@@ -11,7 +11,7 @@
 # These two are added to reconstruct gross electricity demand, then normalized to the
 # first AEO projected year so the historical and projected series join cleanly.
 # Each state's direct use instead grows with national AEO direct use excluding rooftop
-# PV (via EIA API), because AEO does not report direct use by census division.
+# PV used on site (via EIA API), because AEO does not report direct use by census division.
 
 import os
 import pandas as pd
@@ -243,19 +243,27 @@ demand_ratios = pd.concat(all_ratios, ignore_index=True)
 demand_ratios = demand_ratios.drop_duplicates(subset=['scenario', 'cendiv', 'year'], keep='last')
 
 # Build direct use growth ratios for each scenario, normalized to 1.0 in aeo_first_year.
-# AEO reports direct use only nationally (Table 8, billion kWh), and it includes rooftop PV
-# used on site (already counted above). So subtract residential and commercial generation
-# for own use (Tables 4 and 5, quads), which is almost all rooftop PV.
-du_total = 'cnsm_NA_elep_NA_dru_NA_usa_blnkwh'
-du_resd, du_comm = 'gen_NA_resd_gfo_elc_NA_usa_qbtu', 'gen_NA_comm_NA_gfo_elc_usa_qbtu'
+# AEO reports direct use only nationally (Table 8), and it includes residential and
+# commercial generation for own use, which is mostly rooftop PV (already counted above
+# as total PV generation). Commercial own use also includes non-PV generators (mostly
+# natural gas CHP) that belong in direct use, and AEO does not split own use by technology.
+# So we subtract only the PV part of own use, estimated by the PV share of generation:
+#   non-PV direct use = direct use - sum over residential and commercial of
+#                       (generation for own use * PV generation / total generation)
+# All series are in billion kWh (the 'millkwh' in the series names is not the unit).
+du_total = 'cnsm_NA_elep_NA_dru_NA_usa_blnkwh'  # Table 8
+dg_own, dg_pv, dg_tot = ('gen_NA_comm_chp_gfo_NA_NA_millkwh', 'gen_NA_comm_chp_slr_phtvl_NA_millkwh',
+                         'gen_NA_comm_chp_tot_NA_NA_millkwh')  # Tables 21 and 22
 url_du_aeo = (f'https://api.eia.gov/v2/aeo/{AEO_year}/data?api_key={api_key}&data[]=value'
-              + ''.join(f'&facets[seriesId][]={s}' for s in [du_total, du_resd, du_comm])
+              + ''.join(f'&facets[seriesId][]={s}' for s in [du_total, dg_own, dg_pv, dg_tot])
               + ''.join(f"&facets[scenario][]={cfg['aeo_scenario']}" for cfg in scenario_config))
 df_du_aeo = retrieve_EIA_data(url_du_aeo)
 df_du_aeo['value'] = pd.to_numeric(df_du_aeo['value'])
-df_du_aeo = df_du_aeo.pivot_table(index=['scenario', 'year'], columns='seriesId', values='value')
-# Convert quads to billion kWh (3412 Btu/kWh) before subtracting
-du_ratios = df_du_aeo[du_total] - (df_du_aeo[du_resd] + df_du_aeo[du_comm]) * 1e6 / 3412
+# The same generation series IDs are used in Table 21 (residential) and Table 22 (commercial),
+# so keep tableId in the index and sum the PV own use over the two tables
+df_du_aeo = df_du_aeo.pivot_table(index=['scenario', 'year', 'tableId'], columns='seriesId', values='value')
+pv_own_use = (df_du_aeo[dg_own] * df_du_aeo[dg_pv] / df_du_aeo[dg_tot]).groupby(['scenario', 'year']).sum()
+du_ratios = df_du_aeo[du_total].groupby(['scenario', 'year']).sum() - pv_own_use
 du_ratios = (du_ratios.div(du_ratios.xs(aeo_first_year, level='year'), level='scenario')
              .rename('du_ratio').reset_index())
 du_ratios['scenario'] = du_ratios['scenario'].map(
