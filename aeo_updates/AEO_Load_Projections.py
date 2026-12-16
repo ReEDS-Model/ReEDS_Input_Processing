@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 ### Set up information
 
 # lastyear is the last year that historical data are available
-lastyear = 2024
+lastyear = 2025
 AEO_year = 2026
 # First projected year in AEO data (2025 for AEO2026)
 aeo_first_year = AEO_year - 1
@@ -159,7 +159,7 @@ df_retail['sales'] = pd.to_numeric(df_retail['sales'], errors='coerce').fillna(0
 df_retail.replace({'stateid': 'DC'}, 'MD', inplace=True)
 df_retail = df_retail.groupby(by=['year', 'stateid']
                               ).agg('sum').reset_index(drop=False)
-# There is more recent retail sales data than PV generation data, so drop rows with years greater than lastyear
+# Drop rows with years greater than lastyear
 df_retail = df_retail[df_retail['year'] <= lastyear]
 
 # Collect state-level behind-the-meter PV generation data from SEDS via EIA API
@@ -180,6 +180,23 @@ df_pv3 = df_pv2.groupby(by=['year', 'stateid']
                       ).agg('sum').reset_index(drop=False)
 # Rename value column to generation
 df_pv3.rename(columns={'value':'pvgen'}, inplace=True)
+
+# SEDS lags the other EIA data, so estimate PV generation for years after the last SEDS year
+# (through lastyear) by growing each state's last SEDS value with EIA small-scale PV generation.
+# Only the growth is used because the two sources differ slightly in level (1-2% in recent years).
+seds_lastyear = df_pv3['year'].max()
+if seds_lastyear < lastyear:
+    url_dpv = create_EIA_url(api_key, 'electric-power-operational-data', ['generation'],
+                             {'fueltypeid':['DPV'], 'sectorid':['99']}, freq='annual', start=seds_lastyear)
+    df_dpv = retrieve_EIA_data(url_dpv).rename(columns={'location':'stateid'})
+    df_dpv.replace({'stateid': 'DC'}, 'MD', inplace=True)
+    df_dpv['generation'] = pd.to_numeric(df_dpv['generation'], errors='coerce').fillna(0)
+    dpv = df_dpv.groupby(['stateid', 'year'])['generation'].sum().unstack('year')
+    pv_seds = df_pv3[df_pv3['year'] == seds_lastyear].set_index('stateid')['pvgen']
+    for year in range(seds_lastyear + 1, lastyear + 1):
+        pv_est = (pv_seds * dpv[year] / dpv[seds_lastyear]).reindex(pv_seds.index)
+        df_pv3 = pd.concat([df_pv3, pv_est.rename('pvgen').reset_index().assign(year=year)],
+                           ignore_index=True)
 
 # Collect state-level direct use (electricity generated and used on site, mostly
 # industrial CHP; does not include small-scale PV) from State Electricity Profiles via EIA API
@@ -279,7 +296,7 @@ df_load.drop(columns=['load_2010','load'], inplace=True)
 
 # Fill in future years using a value of 1.0 for loadmult
 future_years = pd.DataFrame({
-    'year': range(2025, 2051)
+    'year': range(lastyear + 1, 2051)
 }).assign(key=1)
 
 unique_states = df_load[['stateid']].drop_duplicates().assign(key=1)
