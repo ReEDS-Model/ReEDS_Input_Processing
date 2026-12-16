@@ -435,27 +435,27 @@ if __name__ == "__main__":
 
         if i == 0:
             comparison_plotting_nat(ax,i,retire_data_new_nat,finalyear_retire, 
-                                    x='RetireYear',title='Planned retire capacity - CONUS - new NEMS')
+                                    x='RetireYear',title='Announced retire capacity - CONUS - new NEMS')
         elif i == 1:
             comparison_plotting_nat(ax,i,retire_data_old_nat,finalyear_retire, 
-                                    x='RetireYear',title='Planned retire capacity - CONUS - current NEMS')
+                                    x='RetireYear',title='Announced retire capacity - CONUS - current NEMS')
         # Difference (new NEMS - current NEMS)
         elif i == 2:
             comparison_plotting_nat(ax,i,retire_data_diff_nat,finalyear_retire, 
-                                    x='RetireYear',title='Planned retire capacity difference - CONUS')
+                                    x='RetireYear',title='Announced retire capacity difference - CONUS')
     # Save data
     fig.savefig(os.path.join(figure_path,'planned_retire_conus.png'), dpi=600, bbox_inches='tight')
 
     # Plot new, old NEMS at zonal level and their difference
     comparison_plotting_r(retire_data_new, zones, finalyear_retire,  techs, color_techs, 
                           figname='planned_retire_new_r',x='RetireYear', 
-                          title='Planned retire capacity [GW] - new NEMS')
+                          title='Announced retire capacity [GW] - new NEMS')
     comparison_plotting_r(retire_data_old, zones, finalyear_retire,  techs, color_techs, 
                           figname='planned_retire_current_r', x='RetireYear', 
-                          title='Planned retire capacity [GW] - current NEMS')
+                          title='Announced retire capacity [GW] - current NEMS')
     # Difference (new NEMS - current NEMS)
     comparison_plotting_r(retire_data_diff, zones, finalyear_retire,  techs, color_techs, 
                           figname='planned_retire_diff_r', x='RetireYear', 
-                          title='Planned retire capacity difference (new NEMS - current NEMS) [GW]')
+                          title='Announced retire capacity difference (new NEMS - current NEMS) [GW]')
 
     print("Finished e_comparison_plotting.py")

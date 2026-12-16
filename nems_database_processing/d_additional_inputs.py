@@ -1,8 +1,8 @@
 """
-Updated Aug 15 2026
+Updated December 2 2026
 
 This script:
-    1. Assigns retire years to units without retire years from AEO-NEMS and EIA860M
+    1. Sets announced retire years and the year each unit's lifetime starts
     2. Update start years and retire years for units that are retired and upgraded
     3. Reclassify hydro units using ONRL's EHA hydro databases
 """
@@ -18,19 +18,13 @@ from d3_merge_psh_dbs import merge_psh_dbs
 #%%
 hydro_prjtype = sys.argv[1]
 ornl_hydro_unit_ver = sys.argv[2]
-current_year = int(sys.argv[3])
-reeds_path = sys.argv[4]
-retire_wait_years = int(sys.argv[5])
-retire_spread_years = int(sys.argv[6])
-coal_conversions = sys.argv[7]
+reeds_path = sys.argv[3]
+coal_conversions = sys.argv[4]
 
 # For debugging
 #reeds_path = '~/Documents/GitHub/ReEDS/public_ReEDS/ReEDS/'
-#current_year=2026
 #hydro_prjtype='EHA_FY22_post2009_prjtype.xlsx'
 #ornl_hydro_unit_ver='ORNL_EHAHydroUnit_PublicFY2024.xlsx'
-#retire_wait_years=8
-#retire_spread_years=10
 #coal_conversions='coal_to_gas_conversions.csv'
 
 reeds_path = os.path.expanduser(reeds_path)
@@ -50,8 +44,7 @@ gdbfinalname = 'ReEDS_generator_database_final_EIA-NEMS.csv'
 
 dfin = pd.read_csv(os.path.join('outputs','intermediate_outputs',gdbinputname), low_memory=False)
 
-df2 = set_retire_years(dfin,reeds_path,current_year,
-                       retire_wait_years,retire_spread_years,coal_conversions)
+df2 = set_retire_years(dfin,coal_conversions)
 
 df2b = fix_upgrades(df2)
 
@@ -67,7 +60,7 @@ columns_to_keep = dfold.columns.tolist()
 if 'T_CID' in columns_to_keep:
     columns_to_keep.remove('T_CID')
 # Add new columns that may not be in the previous version
-for col in ['sector', 'chp']:
+for col in ['sector', 'chp', 'LifeStartYear']:
     if col not in columns_to_keep:
         columns_to_keep.append(col)
 
@@ -250,6 +243,7 @@ dfout = df6.copy()
 # Format years and region ans integers:
 dfout['StartYear'] = dfout['StartYear'].astype(int)
 dfout['RetireYear'] = dfout['RetireYear'].astype(int)
+dfout['LifeStartYear'] = dfout['LifeStartYear'].astype(int)
 dfout['StartYear2'] = dfout['StartYear']
 dfout['TRFURB'] = dfout['TRFURB'].fillna(dfout.pop('StartYear2')).astype(int)
 

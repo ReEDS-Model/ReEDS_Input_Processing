@@ -1,9 +1,9 @@
 """
-Updated August 19 2026
+Updated December 2 2026
 
 This sub-script:
-    1. Assigns retire years to units without retire years from AEO-NEMS and EIA860M using maxage.csv
-       (operating units near or past the end of their lifetime are handled in spread_retire_years)
+    1. Keeps announced retire years and sets the retire year to 9999 if there is none
+       (ReEDS sets the retire years of those units from LifeStartYear and maxage.csv)
     2. Converts coal units to gas, using the coal conversions file
     3. Revise retire years and technology conversion of a few special units
 """
@@ -17,72 +17,6 @@ OPERATING_STATUS = ['(OP) Operating',
                     '(OS) Out of service and NOT expected to return to service in next calendar year',
                     '(OA) Out of service but expected to return to service in next calendar year',
                     '(SB) Standby/Backup: available for service but not normally used']
-
-def get_lifetime(tech,lifetimes):
-    """
-    Return the lifetime (years) of a tech: use the exact name if there is one,
-    otherwise use the first name in maxage.csv that contains it (e.g. 'upv' -> 'upv_1*upv_10')
-    """
-    match = lifetimes.loc[lifetimes['tech']==tech,'lifetime']
-    if match.empty:
-        match = lifetimes.loc[lifetimes['tech'].str.contains(tech,regex=False),'lifetime']
-    if match.empty:
-        raise ValueError(f"No lifetime found for tech '{tech}'. Add it to maxage.csv in ReEDS "
-                         "or to set_retire_years().")
-    return match.iloc[0]
-
-def spread_retire_years(units,current_year,wait_years,spread_years):
-    """
-    Set retire years for operating units that have no announced retire year.
-
-    units needs the columns tech, life_end (start year + lifetime), and TC_SUM (summer MW).
-    For each tech, units whose lifetime ends by the last year of the spread are:
-        1. Lined up from earliest to latest life_end.
-        2. Placed in line by capacity. Units with the same life_end share one place:
-           the middle of their combined capacity.
-        3. Given a retire year from that place. No unit retires for wait_years, and
-           then the line is spread over spread_years.
-    No unit retires before its life_end. Units with a later life_end just use life_end.
-
-    Example with current_year=2026, wait_years=8, spread_years=10: the line covers
-    2034-2043. A group in the middle of its line (50%) retires in 2039.
-
-    Returns a Series of retire years with the same index as units.
-    """
-    if wait_years < 0 or spread_years < 1:
-        raise ValueError('wait_years must be at least 0 and spread_years must be at least 1')
-    first_year = current_year + wait_years
-    last_year = first_year + spread_years - 1
-
-    retire_year = units['life_end'].astype(int)
-    in_line = units.loc[units['life_end'] <= last_year]
-    for tech, group in in_line.groupby('tech'):
-        cap = group.assign(TC_SUM=group['TC_SUM'].fillna(0).clip(lower=0))
-        cap = cap.groupby('life_end')['TC_SUM'].sum().sort_index().astype(float)
-        # If no unit has any capacity, give each life_end the same weight
-        if cap.sum() == 0:
-            cap[:] = 1
-        place = (cap.cumsum() - cap/2) / cap.sum()
-        # Round to avoid floating point errors at the edges of each year
-        spread_year = first_year + np.floor((place*spread_years).round(6))
-        spread_year = spread_year.clip(upper=last_year)
-        retire_year.loc[group.index] = np.maximum(
-            group['life_end'], group['life_end'].map(spread_year)).astype(int)
-
-    # Checks: no early retirements, no retirements during the wait, the same tech and life_end
-    # always give the same retire year, and older units never retire after newer ones
-    check = units[['tech','life_end']].assign(retire_year=retire_year)
-    by_life_end = check.groupby(['tech','life_end'])['retire_year']
-    if (check['retire_year'] < check['life_end']).any():
-        raise ValueError('Units retire before the end of their lifetime')
-    if (check['retire_year'] < first_year).any():
-        raise ValueError(f'Units without announced retire years retire before {first_year}')
-    if (by_life_end.nunique() > 1).any():
-        raise ValueError('Units with the same tech and lifetime have different retire years')
-    if (by_life_end.first().groupby('tech').diff() < 0).any():
-        raise ValueError('Older units retire after newer units of the same tech')
-
-    return retire_year
 
 def find_coal_units(nems,conversions):
     """
@@ -107,8 +41,7 @@ def find_coal_units(nems,conversions):
         found.append({**row.to_dict(),'idx':match[0]})
     return pd.DataFrame(found,columns=list(conversions.columns)+['idx']).set_index('idx')
 
-def set_retire_years(nems,reeds_path,current_year,
-                     retire_wait_years,retire_spread_years,coal_conversions):
+def set_retire_years(nems,coal_conversions):
 
 # =============================================================================
 # Technology naming convention
@@ -148,76 +81,25 @@ def set_retire_years(nems,reeds_path,current_year,
     nems['T_RYR'] = nems['T_RYR'].replace(' ',9999)
     nems['T_RYR'] = nems['T_RYR'].replace('',9999)
     nems['T_RYR'] = pd.to_numeric(nems['T_RYR']).astype(int)
-    no_retires = nems['T_RYR'] == 9999
-    nems.loc[no_retires,'RetireYearGiven'] = False
-    nems.loc[~no_retires,'RetireYearGiven'] = True
-
-    # Update retire year for units based on max age
-    lifetimes = pd.read_csv(os.path.join(reeds_path,'inputs','plant_characteristics','maxage.csv'),
-                            header=None, names=['tech','lifetime'])
-    lifetimes['tech'] = lifetimes['tech'].str.lower()
-
-    # Assign lifetime for lfill-gas and pumped-hydro = 100 years,
-    # assign lifetime for csp-ns = that of upv,
-    # and assign lifetime for pvb = that of pv
-    lifetime_lfill = lifetimes.loc[lifetimes['tech']=='biopower'].copy()
-    lifetime_lfill['tech'] = 'lfill-gas'
-    lifetime_psh = lifetimes.loc[lifetimes['tech']=='hydro'].copy()
-    lifetime_psh['tech'] = 'pumped-hydro'
-    lifetime_csp = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_csp['tech'] = 'csp-ns'
-    lifetime_pvb_bat = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_pvb_bat['tech'] = 'pvb_battery'
-    lifetime_pvb_pv = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_pvb_pv['tech'] = 'pvb_pv'
-    lifetimes = pd.concat([lifetimes,lifetime_lfill, lifetime_psh, 
-                           lifetime_csp, lifetime_pvb_bat, lifetime_pvb_pv], ignore_index=True)
-    lifetimes.loc[lifetimes['tech'].isin(['lfill-gas','pumped-hydro']),'lifetime'] = 100
-    lifetimes.loc[lifetimes['tech']=='geothermal','tech'] = 'geohydro_allkm'
-    
-    tech_lifetimes = {tech: get_lifetime(tech.lower(),lifetimes) for tech in nems['tech'].unique()}
-    nems['lifetime'] = nems['tech'].map(tech_lifetimes)
 
     # Lifetimes start from the start year, or from the refurbishment year
     # if an operating unit was refurbished after it started
     operating = nems['status'].isin(OPERATING_STATUS)
     refurbished = operating & (nems['TRFURB'] > nems['T_SYR'])
-    nems['life_end'] = nems['T_SYR'].where(~refurbished,nems['TRFURB']) + nems['lifetime']
-
-    # Assign retire year to units that do not have a given retire year from AEO-NEMS,
-    # EIA860M, or the coal conversions file
-    retire_given = nems['RetireYearGiven'].astype(bool)
-    nems.loc[~retire_given,'T_RYR'] = nems.loc[~retire_given,'life_end'].astype(int)
-    spread = operating & ~retire_given
-    nems.loc[spread,'T_RYR'] = spread_retire_years(
-        nems.loc[spread],current_year,retire_wait_years,retire_spread_years)
-
-    # Save the units with adjusted retire years for debugging
-    adjusted = nems.loc[spread & (nems['T_RYR'] != nems['life_end'])]
-    adjusted[['T_PID','T_UID','T_PNM','tech','status','TC_SUM','T_SYR','TRFURB',
-              'lifetime','life_end','T_RYR']].to_csv(
-        os.path.join('outputs','debug','debug_spread_retire_years.csv'),index=False)
-    print(f'{len(adjusted)} operating units ({adjusted["TC_SUM"].sum()/1000:.1f} GW) without announced '
-          'retire years retire later than their lifetime')
+    nems['LifeStartYear'] = nems['T_SYR'].where(~refurbished,nems['TRFURB'])
 
     for i in range(0,len(nems),1):
-        lifetime = nems.loc[i,'lifetime']
-
         ## Reset start year based on repower year
         if (pd.notna(nems.at[i,'T_RPYR'])) and (nems.loc[i,'T_RPYR'] > nems.loc[i,'T_RYR']):
-            # If repower year is immediately after retire year, keep start year 
-            # and update retire year as repower year + lifetime
-            # (in this case the unit is not considered a new unit)
-            if nems.loc[i,'T_RYR'] + 1 == nems.loc[i,'T_RPYR']:
-                nems.loc[i, 'T_RYR'] = nems.loc[i,'T_RPYR'] + lifetime
-            # If repower year is not immediately after retire year, the unit is retired 
-            # and then restart, so update start year as repower year and update retire year
-            # (in this case the unit is considered a new unit with online year = repower year)
-            else:
+            # If repower year is immediately after retire year, keep start year
+            # (in this case the unit is not considered a new unit).
+            # If not, the unit is retired and then restarts, so update start year as repower year
+            # (in this case the unit is considered a new unit with online year = repower year).
+            # Either way, its lifetime starts in the repower year.
+            if nems.loc[i,'T_RYR'] + 1 != nems.loc[i,'T_RPYR']:
                 nems.loc[i,'T_SYR'] = nems.loc[i,'T_RPYR']
-                nems.loc[i,'T_RYR'] = nems.loc[i,'T_SYR'] + lifetime
-        
-    nems = nems.drop(columns=['lifetime','life_end'])
+            nems.loc[i,'LifeStartYear'] = nems.loc[i,'T_RPYR']
+            nems.loc[i,'T_RYR'] = 9999
 
     exist = nems['T_RYR'] > 2010
     not_exist = nems['T_RYR'] <= 2010
@@ -253,9 +135,8 @@ def set_retire_years(nems,reeds_path,current_year,
     df_temp['Description'] = 'Natural Gas Steam Turbine'
     df_temp['TVIN'] = 1
     df_temp['T_SYR'] = conversions['gas_start_year'].astype(int)
-    # If no gas retire year is given, use the gas start year + lifetime
-    df_temp['T_RYR'] = conversions['gas_retire_year'].fillna(
-        conversions['gas_start_year'] + get_lifetime('o-g-s',lifetimes)).astype(int)
+    df_temp['T_RYR'] = conversions['gas_retire_year'].fillna(9999).astype(int)
+    df_temp['LifeStartYear'] = df_temp['T_SYR']
     df_temp['TRFURB'] = df_temp['T_SYR']
     # Mark these units, since they keep the costs of the coal unit (see d_additional_inputs.py)
     df_temp['coal_conversion'] = True
