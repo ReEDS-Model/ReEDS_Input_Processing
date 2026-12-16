@@ -243,7 +243,9 @@ demand_ratios = pd.concat(all_ratios, ignore_index=True)
 demand_ratios = demand_ratios.drop_duplicates(subset=['scenario', 'cendiv', 'year'], keep='last')
 
 # Build direct use growth ratios for each scenario, normalized to 1.0 in aeo_first_year.
-# AEO reports direct use only nationally (Table 8), and it includes residential and
+# We use national AEO direct use (Table 8). Table 54 has generation for own use by EMM
+# region, but it does not separate rooftop PV and EMM regions do not follow state borders.
+# Table 8 direct use includes residential and
 # commercial generation for own use, which is mostly rooftop PV (already counted above
 # as total PV generation). Commercial own use also includes non-PV generators (mostly
 # natural gas CHP) that belong in direct use, and AEO does not split own use by technology.
