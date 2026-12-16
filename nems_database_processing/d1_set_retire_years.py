@@ -1,18 +1,47 @@
 """
-Updated August 19 2026
+Updated December 2 2026
 
 This sub-script:
-    1. Assigns retire years to units without retire years from AEO-NEMS and EIA860M using maxage.csv
-    2. Updated retire years for coal plants that are MATS exempted
+    1. Keeps announced retire years and sets the retire year to 9999 if there is none
+       (ReEDS sets the retire years of those units from LifeStartYear and maxage.csv)
+    2. Converts coal units to gas, using the coal conversions file
     3. Revise retire years and technology conversion of a few special units
 """
 
 import pandas as pd
 import numpy as np
 import os
-import math
 
-def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
+# Units on standby or out of service still count as operating
+OPERATING_STATUS = ['(OP) Operating',
+                    '(OS) Out of service and NOT expected to return to service in next calendar year',
+                    '(OA) Out of service but expected to return to service in next calendar year',
+                    '(SB) Standby/Backup: available for service but not normally used']
+
+def find_coal_units(nems,conversions):
+    """
+    Return conversions indexed by the matching running coal unit in nems.
+    Units that exist but are no longer running on coal are skipped, since EIA860M or
+    AEO-NEMS already show the change. Units that do not exist raise an error.
+    """
+    running_coal = nems['tech'].str.contains('coal',na=False) & nems['status'].isin(OPERATING_STATUS)
+    found = []
+    for _, row in conversions.iterrows():
+        unit = (nems['T_PID']==row['T_PID']) & (nems['T_UID']==row['T_UID'])
+        match = nems.index[unit & running_coal]
+        name = f"{row['T_PNM']} unit {row['T_UID']} (T_PID {row['T_PID']})"
+        if not unit.any():
+            raise ValueError(f'{name} in the coal conversions file is not in the database')
+        if len(match) > 1:
+            raise ValueError(f'{name} in the coal conversions file matches several running coal units')
+        if len(match) == 0:
+            print(f'{name} is not running on coal in the data, so its gas conversion is skipped. '
+                  'Consider removing it from the coal conversions file.')
+            continue
+        found.append({**row.to_dict(),'idx':match[0]})
+    return pd.DataFrame(found,columns=list(conversions.columns)+['idx']).set_index('idx')
+
+def set_retire_years(nems,coal_conversions):
 
 # =============================================================================
 # Technology naming convention
@@ -30,110 +59,48 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
     # Retire years
     # =============================================================================
 
-    ### Update retirement dates of coal plants 
-    coal_retirement_upd = pd.read_csv(os.path.join('inputs','coal_retirements',coal_plant_retirement))
-    coal_retirement_upd = coal_retirement_upd.rename(columns={'Plant Name':'T_PNM', 'Generator ID':'T_UID', 'Plant Code':'T_PID'})
-    coal_retirement_upd = coal_retirement_upd[['T_PNM', 'T_UID', 'T_PID', 'Retirement Year', 'MATS Exemptions']]
-    
-    # Update retirement dates to reflect new MATS exception
-    # (source: https://www.epa.gov/system/files/documents/2025-04/regulatory-relief-for-certain-stationary-annex-1.pdf)
-    # If the plant is set to retired by 2027 >> extend retirement years by two more years
-    # If the plant is set to be retired after 2027 >> keep its retirement year
-    coal_retirement_upd.loc[(coal_retirement_upd['MATS Exemptions']==1) & 
-                            (coal_retirement_upd['Retirement Year']<=2027) & 
-                            (coal_retirement_upd['Retirement Year']>=current_year),
-                            'Retirement Year'] = coal_retirement_upd['Retirement Year'] + 2
-    
-    nems['T_PNM'] = nems['T_PNM'].apply(lambda x: x.rstrip())
-    nems = nems.merge(coal_retirement_upd, on=['T_PNM', 'T_UID', 'T_PID'], how='left')
-    nems['Retirement Year']  = nems['Retirement Year'].fillna(9999)
+    ### Coal units that convert to gas
+    conversions = pd.read_csv(os.path.join('inputs','coal_conversions',coal_conversions),
+                              dtype={'T_UID':str})
+    if conversions.duplicated(['T_PID','T_UID']).any():
+        raise ValueError('The coal conversions file lists a unit more than once')
+    if conversions[['coal_retire_year','gas_start_year']].isna().any().any():
+        raise ValueError('Every unit in the coal conversions file needs coal_retire_year and gas_start_year')
+    if (conversions['gas_start_year'] < conversions['coal_retire_year']).any():
+        raise ValueError('In the coal conversions file, gas cannot start before coal retires')
 
-    updated = nems['tech'].str.contains('coal', na=False) & nems['Retirement Year'].notna()
-    nems.loc[updated,'T_RYR'] = nems.loc[updated,'Retirement Year']
-    
-    nems = nems.drop(['Retirement Year','MATS Exemptions'], axis=1)
-    
+    nems['T_PNM'] = nems['T_PNM'].apply(lambda x: x.rstrip())
+
+    # These units retire as coal units in coal_retire_year. The conversion replaces any
+    # repower year from EIA860M. The gas units are added below.
+    conversions = find_coal_units(nems,conversions)
+    nems.loc[conversions.index,'T_RYR'] = conversions['coal_retire_year']
+    nems.loc[conversions.index,'T_RPYR'] = np.nan
+
     nems['T_RYR'].fillna(9999,inplace=True)
     nems['T_RYR'] = nems['T_RYR'].replace(' ',9999)
     nems['T_RYR'] = nems['T_RYR'].replace('',9999)
     nems['T_RYR'] = pd.to_numeric(nems['T_RYR']).astype(int)
-    no_retires = nems['T_RYR'] == 9999
-    nems.loc[no_retires,'RetireYearGiven'] = False
-    nems.loc[~no_retires,'RetireYearGiven'] = True
 
-    # Update retire year for units based on max age
-    lifetimes = pd.read_csv(os.path.join(reeds_path,'inputs','plant_characteristics','maxage.csv'),
-                            header=None, names=['tech','lifetime'])
-    lifetimes['tech'] = lifetimes['tech'].str.lower()
+    # Lifetimes start from the start year, or from the refurbishment year
+    # if an operating unit was refurbished after it started
+    operating = nems['status'].isin(OPERATING_STATUS)
+    refurbished = operating & (nems['TRFURB'] > nems['T_SYR'])
+    nems['LifeStartYear'] = nems['T_SYR'].where(~refurbished,nems['TRFURB'])
 
-    # Assign lifetime for lfill-gas and pumped-hydro = 100 years,
-    # assign lifetime for csp-ns = that of upv,
-    # and assign lifetime for pvb = that of pv
-    lifetime_lfill = lifetimes.loc[lifetimes['tech']=='biopower'].copy()
-    lifetime_lfill['tech'] = 'lfill-gas'
-    lifetime_psh = lifetimes.loc[lifetimes['tech']=='hydro'].copy()
-    lifetime_psh['tech'] = 'pumped-hydro'
-    lifetime_csp = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_csp['tech'] = 'csp-ns'
-    lifetime_pvb_bat = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_pvb_bat['tech'] = 'pvb_battery'
-    lifetime_pvb_pv = lifetimes.loc[lifetimes['tech'].str.contains('upv')].copy()
-    lifetime_pvb_pv['tech'] = 'pvb_pv'
-    lifetimes = pd.concat([lifetimes,lifetime_lfill, lifetime_psh, 
-                           lifetime_csp, lifetime_pvb_bat, lifetime_pvb_pv], ignore_index=True)
-    lifetimes.loc[lifetimes['tech'].isin(['lfill-gas','pumped-hydro']),'lifetime'] = 100
-    lifetimes.loc[lifetimes['tech']=='geothermal','tech'] = 'geohydro_allkm'
-    
     for i in range(0,len(nems),1):
-        tech = nems.loc[i,'tech'].lower()
-        if tech in lifetimes['tech']:
-            lifetime = lifetimes.loc[lifetimes['tech']==tech,'lifetime']
-        else:
-            lifetime = lifetimes.loc[lifetimes['tech'].str.contains(tech),
-                                     'lifetime'].values[0]
-        # Assign retire year to units that do not have give retire year from both AEO-NEMS and EIA860M
-        if not nems.loc[i,'RetireYearGiven']:
-            StartYear_temp = nems.loc[i,'T_SYR']
-            # Assign retirement years to operating units with T_SYR <= current_year
-            operating_cat = ['(OP) Operating',
-                             '(OS) Out of service and NOT expected to return to service in next calendar year',
-                             '(OA) Out of service but expected to return to service in next calendar year',
-                             '(SB) Standby/Backup: available for service but not normally used']
-            if nems.loc[i,'status'] in operating_cat: 
-            # if start year is after refurbishment year (or if refurbishment year is null) 
-            # and start year + lifetime is before current year, then extend retirement year by 
-            # increments of 10 years until the new retire year is at least 10 years from current year.
-            # On the other hand, if start year + lifetime is already after current year,
-            # then keep retirement year = start year + lifetime
-                if (nems.loc[i,'T_SYR'] >= nems.loc[i,'TRFURB']) or (pd.isnull(nems['TRFURB'][i])):
-                    StartYear_temp = nems.loc[i,'T_SYR']
-                else:
-                    StartYear_temp = nems.loc[i,'TRFURB']
-                
-            if (nems.loc[i,'T_RYR'] <= current_year) or (nems.loc[i,'T_RYR'] == 9999):
-                if StartYear_temp + lifetime <= current_year:
-                    extended_years = math.ceil((current_year + 10 - StartYear_temp - lifetime)/10)*10
-                    nems.loc[i,'T_RYR'] = StartYear_temp + lifetime + extended_years
-                else:
-                    nems.loc[i,'T_RYR'] = StartYear_temp + lifetime
-
-        elif nems.loc[i,'RetireYearGiven']:
-            pass
-
         ## Reset start year based on repower year
         if (pd.notna(nems.at[i,'T_RPYR'])) and (nems.loc[i,'T_RPYR'] > nems.loc[i,'T_RYR']):
-            # If repower year is immediately after retire year, keep start year 
-            # and update retire year as repower year + lifetime
-            # (in this case the unit is not considered a new unit)
-            if nems.loc[i,'T_RYR'] + 1 == nems.loc[i,'T_RPYR']:
-                nems.loc[i, 'T_RYR'] = nems.loc[i,'T_RPYR'] + lifetime
-            # If repower year is not immediately after retire year, the unit is retired 
-            # and then restart, so update start year as repower year and update retire year
-            # (in this case the unit is considered a new unit with online year = repower year)
-            else:
+            # If repower year is immediately after retire year, keep start year
+            # (in this case the unit is not considered a new unit).
+            # If not, the unit is retired and then restarts, so update start year as repower year
+            # (in this case the unit is considered a new unit with online year = repower year).
+            # Either way, its lifetime starts in the repower year.
+            if nems.loc[i,'T_RYR'] + 1 != nems.loc[i,'T_RPYR']:
                 nems.loc[i,'T_SYR'] = nems.loc[i,'T_RPYR']
-                nems.loc[i,'T_RYR'] = nems.loc[i,'T_SYR'] + lifetime
-        
+            nems.loc[i,'LifeStartYear'] = nems.loc[i,'T_RPYR']
+            nems.loc[i,'T_RYR'] = 9999
+
     exist = nems['T_RYR'] > 2010
     not_exist = nems['T_RYR'] <= 2010
     nems.loc[exist,'IsExistUnit'] = True
@@ -157,6 +124,26 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
                      ((nems_cleaned['T_UID']=='1') | (nems_cleaned['T_UID']=='2')),
                      'T_RYR'] = 2033
     
+    ### Convert coal units to gas steam units, using the coal conversions file:
+    # Both the old coal unit and the new gas unit are kept in the database.
+    # The gas unit keeps the coal unit's capacity and heat rate, since it uses the same steam plant
+    df_temp = nems_cleaned.loc[conversions.index].copy()
+    df_temp['tech'] = 'o-g-s'
+    df_temp['EFDcd'] = 'STG'
+    df_temp['ECPcd'] = 'ST'
+    df_temp['ctt'] = 'n'
+    df_temp['Description'] = 'Natural Gas Steam Turbine'
+    df_temp['TVIN'] = 1
+    df_temp['T_SYR'] = conversions['gas_start_year'].astype(int)
+    df_temp['T_RYR'] = conversions['gas_retire_year'].fillna(9999).astype(int)
+    df_temp['LifeStartYear'] = df_temp['T_SYR']
+    df_temp['TRFURB'] = df_temp['T_SYR']
+    # Mark these units, since they keep the costs of the coal unit (see d_additional_inputs.py)
+    df_temp['coal_conversion'] = True
+    nems_cleaned['coal_conversion'] = False
+    nems_cleaned = pd.concat([nems_cleaned, df_temp], axis=0)
+    nems_cleaned = nems_cleaned.reset_index(drop=True)
+
     ### Belle River: Convert coal units to peakers in 2026:
     df_temp = nems_cleaned[(nems_cleaned['FIPS']=='p26147') & 
                            (nems_cleaned['T_PNM'].str.contains('Belle River')) &
@@ -167,6 +154,7 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
     df_temp['EFDcd'] = 'CTN'
     df_temp['T_SYR'] = 2026
     df_temp['T_RYR'] = 2081
+    df_temp['coal_conversion'] = True
 
     nems_cleaned.loc[(nems_cleaned['FIPS']=='p26147') & (nems_cleaned['T_RYR'] > 2021) &
                      (nems_cleaned['T_PNM'].str.contains('Belle River')) &
@@ -239,27 +227,6 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
     nems_cleaned = pd.concat([nems_cleaned, df_temp], axis=0)
     nems_cleaned = nems_cleaned.reset_index(drop=True)        
 
-    ### Three Mile Island Nuclear: Restart in 2027:
-    # Three Mile Island is no longer in the AEO database and is not yet in the EIA860M database
-    # So use Duane Arnold Nuclear as base then fill in old Three Mile Island Data from AEO 2026 with updated retire year
-    df_temp = nems_cleaned[(nems_cleaned['T_PNM'].str.contains('Duane Arnold')) &
-                           (nems_cleaned['T_PID']==1060) &
-                           (nems_cleaned['T_UID'].str.contains('1')) &
-                           (nems_cleaned['EFDcd']=='CNU') &
-                           (nems_cleaned['status']=='(R) Retired')].copy()
-    df_temp['tech'] = 'nuclear'
-    df_temp['T_SYR'] = 2027
-    df_temp['T_PNM'] = 'Three Mile Island'
-    df_temp[['TC_SUM','TC_WIN','TC_NP']] = [802.8,829,980.8]
-    df_temp[['T_PID','T_CID','T_UID']] = [8011,'55951','1']
-    df_temp[['FIPS','T_PCA','T_IGRP','T_GRP','T_GRP2']] = ['p42043','PJM',5266,5266,1]
-    df_temp[['TRFURB','T_SMO','T_RMO']] = [1974,2019,9]
-    df_temp[['T_LONG','T_LAT']] = [-76.723,40.152]
-    df_temp[['T_VOM','T_FOM','T_CAPAD']] = [0.077,124.414,17.962]
-    df_temp[['T_RYR','status']] = [2107,'(P) Planned']
-
-    nems_cleaned = pd.concat([nems_cleaned, df_temp], axis=0)
-    nems_cleaned = nems_cleaned.reset_index(drop=True)                                                                       
     # =========================================================================
     
     # =============================================================================

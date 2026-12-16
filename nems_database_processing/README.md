@@ -10,7 +10,7 @@ All the scripts are run sequentially from `run.sh`
 * `b_geospatial_mapping.py`: This script maps the lon/lats of units database established in step a to their FIPS. For any units that are missing lon/lats, please look up their lon/lats and manually add these units with their lon/lats to in `/inputs/user_adjusted_units_missing_lon_lats.csv`. This step will incur errors until all units are mapped to their FIPS. Any units that need manually adjusted locations should be done in this step.
 * `c_hydro_classification.py`: This script determines which ReEDS hydro units are dispatchable or non-dispatchable using input hydro unit data from ORNL.
 * `d_additional_inputs.py`, which includes `d1_set_retire_years.py`, `d2_fix_upgrades.py`, and `d3_merge_psh_dbs.py`, and handles other additional adjustments and clean up before generating final EIA-NEMS dataset. 
-  * `d1_set_retire_years.py`: This script handles updated retire years that are outdated or missing in AEO-NEMS and EIA860M, using published list of coal plants that are exempted from 2024 Mercury and Air Toxics Standards (MATS) (https://www.epa.gov/system/files/documents/2025-04/regulatory-relief-for-certain-stationary-annex-1.pdf), and online articles announcing specific plants' early retirements, restarts, and retrofits. Any manually adjusted retirement years should be included in this step.
+  * `d1_set_retire_years.py`: This script handles updated retire years that are outdated or missing in AEO-NEMS and EIA860M, using `coal_to_gas_conversions.csv` and online articles announcing specific plants' early retirements, restarts, and retrofits. Any manually adjusted retirement years should be included in this step. See "Retirement years" below.
   * `d2_fix_upgrades.py`: This script updates online and retire dates for units that are upgraded.
   * `d3_merge_psh_dbs.py`: This script merges the two hydro databases from ORNL and uses the merged database to reclassify various hydro units.
 * `e_comparison_plotting.py`: This script generates comparison figures between previous version of NEMS and the newly updated version for validation.
@@ -25,7 +25,7 @@ All the input files to run all 5 python scripts are now specified upfront in run
 | `eia860M_ver_year` | Most recent EIA 860M version year (number). Right now is `2026`|
 | `ornl_hydro_plant_ver` | Most recent version of EHA hydro plants from ORNL used in `c_hydro_classification.py`. Right now it is `ORNL_EHAHydroPlant_PublicFY2024.xlsx`|
 | `hydro_dispatchability` | Most recent version of EHA units dispatchability used in `c_hydro_classification.py`. Right now it is `EHA_dispatchability.csv`|
-| `coal_plant_retirement` | List of coal plant retirement data that are exempt from general coal retirement rules, used in `d1_set_retire_year.py`. Right now it is `EIA860_2025ER_CoalRetirements.csv`|
+| `coal_conversions` | List of coal units that convert to gas, used in `d1_set_retire_years.py`. Right now it is `coal_to_gas_conversions.csv` |
 | `ornl_hydro_unit_ver` | Most recent version of EHA hydro plants from ORN used in `d3_merge_psh_dbs.py`. Right now it is `ORNL_EHAHydroUnit_PublicFY2024.xlsx`|
 | `hydro_prjtype` | Most recent version EHA hydro unit classification updates, used in `d3_merge_psh_dbs.py`. Right now it is `EHA_FY22_post2009_prjtype.xlsx`|
 
@@ -49,8 +49,30 @@ Two columns describe this:
 * `sector`: EIA860M sector of the unit. Units found only in AEO-NEMS default to `Electric Utility`.
 * `chp`: 1 if the unit is a combined heat and power (cogeneration) unit, else 0. A unit is flagged if it is in the `IPP CHP`, `Commercial CHP`, or `Industrial CHP` sector and burns fuel, or if it burns fuel and has "CHP" in its plant name or unit ID (for example, utility-owned CHP plants that EIA860M lists as `Electric Utility`). Other CHP units that EIA860M lists in a non-CHP sector are not flagged, nor are CHP units found only in AEO-NEMS unless their name or unit ID includes "CHP". EIA860M assigns sectors by plant, so non-thermal units at CHP plants (solar, batteries, hydro, wind) keep their plant's sector but have `chp` = 0.
 
+# Retirement years
+The database holds only announced retirement years. ReEDS works out the other years at the start of each run (see "Retirement years of existing plants" in the ReEDS user guide).
+
+| Column | Meaning |
+| --- | --- |
+| `RetireYear` | Announced retirement year, or `9999` if there is none |
+| `LifeStartYear` | Year the unit's lifetime starts counting |
+
+`RetireYear` is set in `d1_set_retire_years.py`, in this order:
+1. Use the announced retirement year. The year in EIA860M replaces the year in AEO-NEMS. Old and retired records of upgraded units (`TVIN` 6 or 7) keep the AEO-NEMS year; upgraded units that are running use EIA860M. Coal units in `coal_to_gas_conversions.csv` use the year in that file instead.
+2. If there is no announced year, use `9999`.
+3. Repower years and manual changes to specific units are applied last. Units repowered after they retire get `9999`.
+
+`LifeStartYear` is the start year, or the refurbishment year if an operating unit was refurbished after it started. For units repowered after they retire, it is the repower year. It is not used for units that have a retirement year, so it is not updated for the manual changes.
+
+Each row of `inputs/coal_conversions/coal_to_gas_conversions.csv` is a coal unit that converts to gas. The coal unit retires in `coal_retire_year`, and a gas steam (`o-g-s`) unit with the same capacity and heat rate starts in `gas_start_year`.
+* ReEDS retires units at the beginning of the year.
+* Leave `gas_retire_year` blank if there is no announced year. The gas unit's lifetime then counts from the gas start year.
+* When EIA860M shows that a unit no longer burns coal, the script skips its row and prints a note. Remove the row at the next update.
+
+Plants with Mercury and Air Toxics Standards (MATS) exemptions get no extra years.
+
 # Output comparison figures
-Located in `outputs/figures`. This folder includes figures of online/retire capacity by year for different NEMS versions and their differences. Figures are both national and at `z90` resolution. The figures are generated from `e_comparison_plotting.py`.
+Located in `outputs/figures`. This folder includes figures of online/retire capacity by year for different NEMS versions and their differences. Figures are both national and at `z90` resolution. The figures are generated from `e_comparison_plotting.py`. Retirement figures show only announced retirement years.
 
 # Debugging
 A `debug` folder, which stores the FIPS that have mismatched online/retire capacity between two NEMS versions, is created for easy debugging. If the two NEMS versions have no changes at all at FIPS-level, this folder is not created or is empty.

@@ -1,8 +1,8 @@
 """
-Updated Aug 15 2026
+Updated December 2 2026
 
 This script:
-    1. Assigns retire years to units without retire years from AEO-NEMS and EIA860M
+    1. Sets announced retire years and the year each unit's lifetime starts
     2. Update start years and retire years for units that are retired and upgraded
     3. Reclassify hydro units using ONRL's EHA hydro databases
 """
@@ -18,16 +18,14 @@ from d3_merge_psh_dbs import merge_psh_dbs
 #%%
 hydro_prjtype = sys.argv[1]
 ornl_hydro_unit_ver = sys.argv[2]
-coal_plant_retirement = sys.argv[3]
-current_year = int(sys.argv[4])
-reeds_path = sys.argv[5]
+reeds_path = sys.argv[3]
+coal_conversions = sys.argv[4]
 
 # For debugging
 #reeds_path = '~/Documents/GitHub/ReEDS/public_ReEDS/ReEDS/'
-#current_year=2026
 #hydro_prjtype='EHA_FY22_post2009_prjtype.xlsx'
 #ornl_hydro_unit_ver='ORNL_EHAHydroUnit_PublicFY2024.xlsx'
-#coal_plant_retirement='EIA860_2025ER_CoalRetirements.csv'
+#coal_conversions='coal_to_gas_conversions.csv'
 
 reeds_path = os.path.expanduser(reeds_path)
 sys.path.append(reeds_path)
@@ -46,7 +44,7 @@ gdbfinalname = 'ReEDS_generator_database_final_EIA-NEMS.csv'
 
 dfin = pd.read_csv(os.path.join('outputs','intermediate_outputs',gdbinputname), low_memory=False)
 
-df2 = set_retire_years(dfin,reeds_path, coal_plant_retirement,current_year)
+df2 = set_retire_years(dfin,coal_conversions)
 
 df2b = fix_upgrades(df2)
 
@@ -62,7 +60,7 @@ columns_to_keep = dfold.columns.tolist()
 if 'T_CID' in columns_to_keep:
     columns_to_keep.remove('T_CID')
 # Add new columns that may not be in the previous version
-for col in ['sector', 'chp']:
+for col in ['sector', 'chp', 'LifeStartYear']:
     if col not in columns_to_keep:
         columns_to_keep.append(col)
 
@@ -136,10 +134,11 @@ closest_index_df = pd.DataFrame(
     columns=['from_index_VOM','from_index_FOM']
     )
 for i,row in noFVOM.iterrows():
-    # First, find units of similar tech, region:
+    # First, find units of similar tech, region. Do not copy from units that
+    # converted from coal to gas (marked in d1), since they have coal unit costs:
     print(f'[{i: >5}]   [{row["tech"]}] {row["T_PNM"]}')
-    df_i = df6.loc[df6['tech'] == row['tech']]        
-    df_ir = df6.loc[(df6['tech'] == row['tech']) & (df6['FIPS'] == row['FIPS'])]
+    df_i = df6.loc[(df6['tech'] == row['tech']) & (df6['coal_conversion'] != True)]
+    df_ir = df_i.loc[df_i['FIPS'] == row['FIPS']]
     ## Fix FOM first, then VOM
     for OM in ['FOM','VOM']:
         T_OM = f'T_{OM}'
@@ -244,6 +243,7 @@ dfout = df6.copy()
 # Format years and region ans integers:
 dfout['StartYear'] = dfout['StartYear'].astype(int)
 dfout['RetireYear'] = dfout['RetireYear'].astype(int)
+dfout['LifeStartYear'] = dfout['LifeStartYear'].astype(int)
 dfout['StartYear2'] = dfout['StartYear']
 dfout['TRFURB'] = dfout['TRFURB'].fillna(dfout.pop('StartYear2')).astype(int)
 
