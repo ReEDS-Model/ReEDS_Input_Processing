@@ -58,13 +58,13 @@ def processAEOandEIA860(dir, current_year, eia860M_ver_mon, eia860M_ver_year, gd
     ## 2. Process EIA860M files and append operating, planned, and retired EIA860M units
     # Operating
     (eia860M_data_operating,storage_duration_op,eia_cols) = cleanEIA860MData(dir,eia860M_ver_mon,eia860M_ver_year,current_year,
-                                                                             storage_duration=None,status='Operating',verbose=verbose)
+                                                                             storage_duration=None,status='Operating')
     # Planned
     (eia860M_data_planned,_,eia_cols) = cleanEIA860MData(dir,eia860M_ver_mon,eia860M_ver_year,current_year,
-                                                         storage_duration=storage_duration_op,status='Planned',verbose=verbose)
+                                                         storage_duration=storage_duration_op,status='Planned')
     # Retired
     (eia860M_data_retired,_,eia_cols) = cleanEIA860MData(dir,eia860M_ver_mon,eia860M_ver_year,current_year,
-                                                         storage_duration=storage_duration_op,status='Retired',verbose=verbose)
+                                                         storage_duration=storage_duration_op,status='Retired')
     # Append them together
     eia860M_data = pd.concat([eia860M_data_operating,eia860M_data_planned,eia860M_data_retired],
                              ignore_index=True)
@@ -82,7 +82,7 @@ def processAEOandEIA860(dir, current_year, eia860M_ver_mon, eia860M_ver_year, gd
 
     # =========================================================================
     ## 4. Clean up final merged nems_eia file
-    nems_eia860_operating_retired_planned_cleaned = cleanMergedAEOEIA860(aeo_data,nems_eia860,storage_duration=storage_duration_op)
+    nems_eia860_operating_retired_planned_cleaned = cleanMergedAEOEIA860(aeo_data,nems_eia860,storage_duration=storage_duration_op,verbose=verbose)
     # =========================================================================
     
     return nems_eia860_operating_retired_planned_cleaned
@@ -581,7 +581,7 @@ def _match_plant_names(units, data, units_col='T_PNM', data_col='Title_short',
 
         return units[out_col]
 
-def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
+def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration, verbose=verbose):
     # Handling upgrades
     nems_eia860['TVIN'] = nems_eia860['TVIN'].fillna(1)
     # Set aside units that are not upgrades
