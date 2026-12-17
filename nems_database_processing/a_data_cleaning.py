@@ -535,51 +535,50 @@ def _assign_psh_energy_capacity_storage_duration(nems_eia860M_in,verbose=verbose
 
 def _match_plant_names(units, data, units_col='T_PNM', data_col='Title_short',
                     out_col='matched_name', strip_strings=[], cutoff=0.6, verbose=verbose):
-        """
-        Fuzzy-match units[units_col] to data[data_col], returning original casing.
-        """
+    """
+    Fuzzy-match units[units_col] to data[data_col], returning original casing.
+    """
+    
+    def _best_match(query):
+        "Inner function used in lambda function for fuzzy-matching"
+        matches = get_close_matches(query, names_lower, n=1, cutoff=cutoff)
         
-        def _best_match(query):
-            "Inner function used in lambda function for fuzzy-matching"
-            matches = get_close_matches(query, names_lower, n=1, cutoff=cutoff)
-            
-            return matches[0] if matches else None
-        
-        # Strip certain substrings from plant name for easier fuzzy matching
-        if len(strip_strings):
-            for s in strip_strings:
-                data[data_col] = data[data_col].str.replace({sub: '' for sub in strip_strings}, regex=True)
-        # Lowercase mappings for easier fuzzy matching
-        names_lower = data[data_col].str.lower()
-        lower_to_orig = data[data_col].groupby(names_lower).first()
-        orig_to_titleshort = dict(zip(data[data_col],data['Title_short']))
-        
-        # Fuzzy-match procedure
-        units[out_col] = (units[units_col].str.lower()
-                            .apply(_best_match)
-                            .map(lower_to_orig)
-                            .map(orig_to_titleshort)
-        )
-        
-        # Debugging Procedure: Print plant mappings 
-        if verbose:
-            mapping = units[[units_col, out_col]].drop_duplicates()
-            print("   - Matched PSH plants:")
-            for plant, title in zip(mapping[units_col], mapping[out_col]):
-                if isinstance(title, str):
-                    print(f"     - {plant} -> {title}")
-            print("   - Unmatched PSH plants")
-            unique_plants = 0
-            for plant, title in zip(mapping[units_col], mapping[out_col]):
-                if not isinstance(title, str):
-                    print(f"     - {plant}")
-                    unique_plants += 1
-            n_unmatched = units[out_col].isna().sum()
-            print(f"   [{len(units) - n_unmatched}/{len(units)} units matched "
-                    f"({n_unmatched} units ({unique_plants} plants) unmatched)]")
+        return matches[0] if matches else None
+    
+    # Strip certain substrings from plant name for easier fuzzy matching
+    if len(strip_strings):
+        for s in strip_strings:
+            data[data_col] = data[data_col].str.replace({sub: '' for sub in strip_strings}, regex=True)
+    # Lowercase mappings for easier fuzzy matching
+    names_lower = data[data_col].str.lower()
+    lower_to_orig = data[data_col].groupby(names_lower).first()
+    orig_to_titleshort = dict(zip(data[data_col],data['Title_short']))
+    
+    # Fuzzy-match procedure
+    units[out_col] = (units[units_col].str.lower()
+                        .apply(_best_match)
+                        .map(lower_to_orig)
+                        .map(orig_to_titleshort)
+    )
+    
+    # Debugging Procedure: Print plant mappings 
+    if verbose:
+        mapping = units[[units_col, out_col]].drop_duplicates()
+        print("   - Matched PSH plants:")
+        for plant, title in zip(mapping[units_col], mapping[out_col]):
+            if isinstance(title, str):
+                print(f"     - {plant} -> {title}")
+        print("   - Unmatched PSH plants")
+        unique_plants = 0
+        for plant, title in zip(mapping[units_col], mapping[out_col]):
+            if not isinstance(title, str):
+                print(f"     - {plant}")
+                unique_plants += 1
+        n_unmatched = units[out_col].isna().sum()
+        print(f"   [{len(units) - n_unmatched}/{len(units)} units matched "
+                f"({n_unmatched} units ({unique_plants} plants) unmatched)]")
 
-
-        return units[out_col]
+    return units[out_col]
 
 def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration, verbose=verbose):
     # Handling upgrades
