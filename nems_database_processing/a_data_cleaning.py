@@ -172,111 +172,6 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
         - Formatting to align with the AEO-NEMS PLTF860 database (column renaming, adding wst)
     """
     
-    def _assign_operating_psh_energy_capacity(eia860M_data,verbose=verbose):
-        """
-        Assign energy capacity values of operating PSH units based on data from 
-        /psh/data/GESDB_Projects_complete RS_v3_fromORNL.xlsx
-        
-        A 3-step process is employed for matching storage durations to the generator database plants:
-            1. Match plants based on the "short name" in the GESDB database
-            2. Match plants based on the "long name" in the GESDB database
-            3. Manual matching based on user-defined pairings
-        """
-        
-        # Collect PSH units from EIA860M data and ingest duration data
-        psh_units = eia860M_data[(eia860M_data['Technology'].isin(psh_cat))].copy()
-        psh_data = pd.read_excel(
-            os.path.join(dir,'..','psh','data','GESDB_Projects_complete RS_v3_fromORNL.xlsx'), 
-            sheet_name='Summary',index_col='Title'
-        ).drop(index=['Total']).reset_index()
-
-        print(" - Matching EIA860M PSH plants with GESDB duration data...")
-        # Match 1: Match units using shorter plant name
-        psh_units['matched_name'] = _match_plant_names(
-            psh_units, psh_data, units_col='Plant Name', data_col='Title_short',
-            out_col='matched_name', verbose=verbose
-        )
-        # Match 2: Match unmatched units using full plant name
-        psh_nan = psh_units['matched_name'].isna()
-        psh_units.loc[psh_nan,'matched_name'] = _match_plant_names(
-            psh_units.loc[psh_nan], psh_data, units_col='Plant Name', data_col='Title',
-            strip_strings=['Hydroelectric ','Hydro ','Plant','Dam','Project','Station'],
-            out_col='matched_name', verbose=verbose
-        )
-        # Match 3: manually match units to corersponding plant name
-        dict_plant_match = {
-            'Grand Coulee' : 'John W. Keys'
-        }
-        psh_nan = psh_units['matched_name'].isna()
-        psh_units.loc[psh_nan,'matched_name'] = psh_units.loc[psh_nan,'Plant Name'].map(dict_plant_match)
-        if verbose:
-            print("   - Manually-matched PSH plants:")
-            for key,val in dict_plant_match.items(): print(f"     - {key} -> {val}")
-            
-        # Check for plants with missing mapping before replacing energy capacity data
-        missing_match = psh_units.loc[psh_units['matched_name'].isna()]
-        assert len(missing_match)==0, (f"There are still {len(missing_match)} operating PSH plants that must be matched with data from GESDB."
-            "\nRun a_data_cleaning.py with verbose=True to identify unmatched plants."
-        )
-        # Calculate energy capacities based on the fractional capacity of each unit in a plant
-        for plant in psh_units['matched_name'].unique():
-            plant_units = psh_units.loc[psh_units['matched_name']==plant].copy()
-            plant_units['cap_frac'] = plant_units['Nameplate Capacity (MW)']/plant_units['Nameplate Capacity (MW)'].sum()
-            plant_units['Nameplate Energy Capacity (MWh)'] = plant_units['cap_frac'] * psh_data.set_index('Title_short').loc[plant,'Energy (MWh)']
-            psh_units.update(plant_units.drop('cap_frac', axis=1))
-        # Update original dataframe with operating PSH unit durations
-        eia860M_data.update(psh_units)
-
-        return eia860M_data
-
-    def _match_plant_names(units, data, units_col='Plant Name', data_col='Title_short',
-                        out_col='matched_name', strip_strings=[], cutoff=0.6, verbose=verbose):
-            """
-            Fuzzy-match units[units_col] to data[data_col], returning original casing.
-            """
-            
-            def _best_match(query):
-                "Inner function used in lambda function for fuzzy-matching"
-                matches = get_close_matches(query, names_lower, n=1, cutoff=cutoff)
-                
-                return matches[0] if matches else None
-            
-            # Strip certain substrings from plant name for easier fuzzy matching
-            if len(strip_strings):
-                for s in strip_strings:
-                    data[data_col] = data[data_col].str.replace({sub: '' for sub in strip_strings}, regex=True)
-            # Lowercase mappings for easier fuzzy matching
-            names_lower = data[data_col].str.lower()
-            lower_to_orig = data[data_col].groupby(names_lower).first()
-            orig_to_titleshort = dict(zip(data[data_col],data['Title_short']))
-            
-            # Fuzzy-match procedure
-            units[out_col] = (units[units_col].str.lower()
-                                .apply(_best_match)
-                                .map(lower_to_orig)
-                                .map(orig_to_titleshort)
-            )
-            
-            # Debugging Procedure: Print plant mappings 
-            if verbose:
-                mapping = units[[units_col, out_col]].drop_duplicates()
-                print("   - Matched PSH plants:")
-                for plant, title in zip(mapping[units_col], mapping[out_col]):
-                    if isinstance(title, str):
-                        print(f"     - {plant} -> {title}")
-                print("   - Unmatched PSH plants")
-                unique_plants = 0
-                for plant, title in zip(mapping[units_col], mapping[out_col]):
-                    if not isinstance(title, str):
-                        print(f"     - {plant}")
-                        unique_plants += 1
-                n_unmatched = units[out_col].isna().sum()
-                print(f"   [{len(units) - n_unmatched}/{len(units)} units matched "
-                        f"({n_unmatched} units ({unique_plants} plants) unmatched)]")
-
-
-            return units[out_col]
-    
     def _blank_converter(eia860M_input,column_name,to_float=False):
         "Converts empty cells ('' or only spaces) to NaN, then to float if desired"
         eia860M_input[column_name] = eia860M_data[column_name].replace(r'^\s*$', np.nan, regex=True)
@@ -307,8 +202,7 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
     # Calcuate capacity weighted average storage duration for all planned storage units 
     # based on battery units that came online in the last 5 years. We only use battery 
     # units here since other storage techs do not have energy capacity for most units
-    non_psh_cats = ['Batteries','Flywheels','Natural Gas with Compressed Air Storage']
-    psh_cat = ['Hydroelectric Pumped Storage']
+    storage_cats = ['Batteries','Flywheels','Natural Gas with Compressed Air Storage','Hydroelectric Pumped Storage']
     if status == 'Operating':
         storage_data = eia860M_data[(eia860M_data['Technology']=='Batteries') & 
                                     (eia860M_data['Operating Year']>=current_year-5)
@@ -316,18 +210,16 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
         storage_data['storage_duration'] = storage_data['Nameplate Energy Capacity (MWh)']/storage_data['Nameplate Capacity (MW)']
         # Weighted storage duration
         storage_duration = sum(storage_data['storage_duration']*storage_data['Nameplate Capacity (MW)']/storage_data['Nameplate Capacity (MW)'].sum())
-        # Assign energy capacities for all operating PSH units 
-        eia860M_data = _assign_operating_psh_energy_capacity(eia860M_data,verbose=verbose)
     if status == 'Planned':
-        eia860M_data.loc[eia860M_data['Technology'].isin(non_psh_cats),
-                         'Nameplate Energy Capacity (MWh)'] = eia860M_data['Nameplate Capacity (MW)'] * storage_duration
+        eia860M_data.loc[eia860M_data['Technology'].isin(storage_cats),
+                         'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
 
     # Assign energy capacity to all (planned & operating) storage units that have missing values:
-    eia860M_data.loc[(eia860M_data['Technology'].isin(non_psh_cats+psh_cat)) &
+    eia860M_data.loc[(eia860M_data['Technology'].isin(storage_cats)) &
                      (eia860M_data['Nameplate Energy Capacity (MWh)'].isna()),
-                     'Nameplate Energy Capacity (MWh)'] = eia860M_data['Nameplate Capacity (MW)'] * storage_duration
+                     'Nameplate Energy Capacity (MWh)'] = eia860M_data['Net Summer Capacity (MW)'] * storage_duration
     # Calculate durations for all storage technologies
-    eia860M_data['Storage Duration'] = eia860M_data['Nameplate Energy Capacity (MWh)']/eia860M_data['Nameplate Capacity (MW)']
+    eia860M_data['Storage Duration'] = eia860M_data['Nameplate Energy Capacity (MWh)']/eia860M_data['Net Summer Capacity (MW)']
     eia860M_data['Storage Duration'] = eia860M_data['Storage Duration'].round(2)
     eia860M_data = eia860M_data[eia860M_data['Plant ID'].notna()]
 
@@ -548,7 +440,7 @@ def mergeAEOandEIA860M(aeo_data,eia860M_data,aeo_cols,eia_cols):
 
     return nems_eia860_final
 
-def addHeatrates(nems_eia860):
+def _addHeatrates(nems_eia860):
     # Techs that have 0 heat rate
     noheatrates = ['battery_li','csp-ns','pv','pvb','pumped-hydro','hydro','wind-ofs','wind-ons']
     nems_eia860.loc[nems_eia860['tech'].isin(noheatrates),'THRATE'] = 0
@@ -575,6 +467,120 @@ def addHeatrates(nems_eia860):
 
     return nems_eia860
 
+def _assign_psh_energy_capacity_storage_duration(nems_eia860M_in,verbose=verbose):
+    """
+    Assign energy capacity values to and calculate storage durations for PSH units 
+        based on data from /psh/data/GESDB_Projects_complete RS_v3_fromORNL.xlsx.
+    Storage durations are calculated by dividing the nameplate energy capacity of the unit
+        by its summer capacity.
+    
+    A 3-step process is employed for matching energy capacities from the GESDB input file
+        to the generator database units:
+        1. Match plants based on the "short name" in the GESDB database
+        2. Match plants based on the "long name" in the GESDB database
+        3. Manual matching based on user-defined pairings
+    """
+    
+    nems_eia860M = nems_eia860M_in.copy()
+    # Collect PSH units from EIA860M data and ingest duration data
+    ## Locate via Description column to filter out Flywheel PSH technologies
+    psh_units = nems_eia860M_in.loc[nems_eia860M_in['Description']=='Hydroelectric Pumped Storage'].copy()
+    psh_data = pd.read_excel(
+        os.path.join(dir,'inputs','GESDB','GESDB_Projects_complete RS_v3_fromORNL.xlsx'), 
+        sheet_name='Summary',index_col='Title'
+    ).drop(index=['Total']).reset_index()
+
+    print(" - Matching PSH plants with GESDB data...")
+    # Match 1: Match units using shorter plant name
+    psh_units['matched_name'] = _match_plant_names(
+        psh_units, psh_data, units_col='T_PNM', data_col='Title_short',
+        out_col='matched_name', verbose=verbose
+    )
+    # Match 2: Match unmatched units using full plant name
+    psh_nan = psh_units['matched_name'].isna()
+    psh_units.loc[psh_nan,'matched_name'] = _match_plant_names(
+        psh_units.loc[psh_nan], psh_data, units_col='T_PNM', data_col='Title',
+        strip_strings=['Hydroelectric ','Hydro ','Plant','Dam','Project','Station'],
+        out_col='matched_name', verbose=verbose
+    )
+    # Match 3: manually match units to corersponding plant name
+    dict_plant_match = {
+        # T_PNM : Title_short
+        'Grand Coulee' : 'John W. Keys',
+        'Lake Hodges Hydroelectric Facility' : 'Olivenhain-Hodges'
+    }
+    psh_nan = psh_units['matched_name'].isna()
+    psh_units.loc[psh_nan,'matched_name'] = psh_units.loc[psh_nan,'T_PNM'].map(dict_plant_match)
+    if verbose:
+        print("   - Manually-matched PSH plants:")
+        for key,val in dict_plant_match.items(): print(f"     - {key} -> {val}")
+        
+    # Check for plants with missing mapping before replacing energy capacity data
+    missing_match = psh_units.loc[psh_units['matched_name'].isna()]
+    assert len(missing_match)==0, (f"There are still {len(missing_match)} operating PSH plants that must be matched with data from GESDB."
+        "\nRun a_data_cleaning.py with verbose=True to identify unmatched plants."
+    )
+    # Calculate energy capacities and storage durations based on the fractional capacity of each unit in a plant
+    for plant in psh_units['matched_name'].unique():
+        plant_units = psh_units.loc[psh_units['matched_name']==plant].copy()
+        plant_units['cap_frac'] = plant_units['TC_NP']/plant_units['TC_NP'].sum()
+        plant_units['energy_capacity_MWh'] = plant_units['cap_frac'] * psh_data.set_index('Title_short').loc[plant,'Energy (MWh)']
+        ## Storage durations are based on the summer capacity of each unit
+        plant_units['storage_duration'] = plant_units['energy_capacity_MWh'] / plant_units['TC_SUM']
+        psh_units.update(plant_units.drop('cap_frac', axis=1))
+    # Update original dataframe with operating PSH unit durations
+    nems_eia860M.update(psh_units)
+
+    return nems_eia860M
+
+def _match_plant_names(units, data, units_col='T_PNM', data_col='Title_short',
+                    out_col='matched_name', strip_strings=[], cutoff=0.6, verbose=verbose):
+        """
+        Fuzzy-match units[units_col] to data[data_col], returning original casing.
+        """
+        
+        def _best_match(query):
+            "Inner function used in lambda function for fuzzy-matching"
+            matches = get_close_matches(query, names_lower, n=1, cutoff=cutoff)
+            
+            return matches[0] if matches else None
+        
+        # Strip certain substrings from plant name for easier fuzzy matching
+        if len(strip_strings):
+            for s in strip_strings:
+                data[data_col] = data[data_col].str.replace({sub: '' for sub in strip_strings}, regex=True)
+        # Lowercase mappings for easier fuzzy matching
+        names_lower = data[data_col].str.lower()
+        lower_to_orig = data[data_col].groupby(names_lower).first()
+        orig_to_titleshort = dict(zip(data[data_col],data['Title_short']))
+        
+        # Fuzzy-match procedure
+        units[out_col] = (units[units_col].str.lower()
+                            .apply(_best_match)
+                            .map(lower_to_orig)
+                            .map(orig_to_titleshort)
+        )
+        
+        # Debugging Procedure: Print plant mappings 
+        if verbose:
+            mapping = units[[units_col, out_col]].drop_duplicates()
+            print("   - Matched PSH plants:")
+            for plant, title in zip(mapping[units_col], mapping[out_col]):
+                if isinstance(title, str):
+                    print(f"     - {plant} -> {title}")
+            print("   - Unmatched PSH plants")
+            unique_plants = 0
+            for plant, title in zip(mapping[units_col], mapping[out_col]):
+                if not isinstance(title, str):
+                    print(f"     - {plant}")
+                    unique_plants += 1
+            n_unmatched = units[out_col].isna().sum()
+            print(f"   [{len(units) - n_unmatched}/{len(units)} units matched "
+                    f"({n_unmatched} units ({unique_plants} plants) unmatched)]")
+
+
+        return units[out_col]
+
 def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
     # Handling upgrades
     nems_eia860['TVIN'] = nems_eia860['TVIN'].fillna(1)
@@ -596,14 +602,9 @@ def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
 
     nems_eia860 = pd.concat([nems_eia_non_upgrades, nems_eia_upgrades],ignore_index=True)
 
-    # Rounding
-    rounding_cols = ['TC_NP', 'TC_WIN','TC_SUM','T_VOM','T_FOM',
-                     'T_CCSROV','T_CCSF','T_CCSV','T_CCSHR','T_CAPAD']
-    nems_eia860[rounding_cols] = nems_eia860[rounding_cols].round(2)
-
     ## Further clean up
     # Add heat rate for unmatched EIA860M units:
-    nems_eia860_final = addHeatrates(nems_eia860)
+    nems_eia860_final = _addHeatrates(nems_eia860)
     
     # coal-new technologies are scrubbed coal units with an online data of 1995 of later
     coal_new_filter = (nems_eia860_final['tech'].isin(['coaloldscr'])) & (nems_eia860_final['TRFURB'] >= 1995)
@@ -621,8 +622,16 @@ def cleanMergedAEOEIA860(aeo_orig, nems_eia860, storage_duration):
                            (nems_eia860_final['Description'].str.contains('Solar'))),'tech'] = 'pv'
     
     # Add energy capacity column:
-    nems_eia860_final['energy_capacity_MWh'] = nems_eia860_final['storage_duration'] * nems_eia860_final['TC_NP']
+    nems_eia860_final['energy_capacity_MWh'] = nems_eia860_final['storage_duration'] * nems_eia860_final['TC_SUM']
 
+    # Override PSH energy capacity and storage duration with data from GESDB
+    nems_eia860_final = _assign_psh_energy_capacity_storage_duration(nems_eia860_final,verbose=verbose)
+
+    # Rounding
+    rounding_cols = ['TC_NP', 'TC_WIN','TC_SUM','T_VOM','T_FOM','T_CCSROV','T_CCSF','T_CCSV',
+                     'T_CCSHR','T_CAPAD','storage_duration','energy_capacity_MWh']
+    nems_eia860_final[rounding_cols] = nems_eia860_final[rounding_cols].round(2)
+    
     ## For pvb units:
     # If pvb units have energy cap (assigned as batteries in EIA860), rename their tech as pvb_battery
     # If pvb units do not have energy cap (assigned as solar PV in EIA860), rename their tech as pvb_pv
