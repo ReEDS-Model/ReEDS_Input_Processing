@@ -514,7 +514,6 @@ def _assign_psh_energy_capacity_storage_duration(nems_eia860M_in,verbose=verbose
     if verbose:
         print("   - Manually-matched PSH plants:")
         for key,val in dict_plant_match.items(): print(f"     - {key} -> {val}")
-        
     # Check for plants with missing mapping before replacing energy capacity data
     missing_match = psh_units.loc[psh_units['matched_name'].isna()]
     assert len(missing_match)==0, (f"There are still {len(missing_match)} operating PSH plants that must be matched with data from GESDB."
@@ -528,7 +527,10 @@ def _assign_psh_energy_capacity_storage_duration(nems_eia860M_in,verbose=verbose
         ## Storage durations are based on the summer capacity of each unit
         plant_units['storage_duration'] = plant_units['energy_capacity_MWh'] / plant_units['TC_SUM']
         psh_units.update(plant_units.drop('cap_frac', axis=1))
-    # Update original dataframe with operating PSH unit durations
+    # Create column for pumping capacity, using summer capacities as placeholders
+    psh_units['pump_capacity_MW'] = psh_units['TC_SUM'].copy()
+    nems_eia860M['pump_capacity_MW'] = np.nan
+    # Update original dataframe
     nems_eia860M.update(psh_units)
 
     return nems_eia860M
