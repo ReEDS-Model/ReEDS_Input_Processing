@@ -39,10 +39,18 @@ os.system('rm -rf '+os.path.expanduser(debug_path)+'/*')
 
 gdboldname = 'ReEDS_generator_database_final_EIA-NEMS.csv'
 
-print("Starting d_additional_inputs.py")
-
 gdbinputname = 'c_to_d.csv'
 gdbfinalname = 'ReEDS_generator_database_final_EIA-NEMS.csv'
+
+verbose = True
+
+# FUNCTIONS #
+def vprint(print_string,verbose=verbose):
+    "Prints the desired string if verbose is set to True"
+    if verbose:
+        print(print_string)
+
+print("Starting d_additional_inputs.py")
 
 dfin = pd.read_csv(os.path.join('outputs','intermediate_outputs',gdbinputname), low_memory=False)
 
@@ -62,7 +70,7 @@ columns_to_keep = dfold.columns.tolist()
 if 'T_CID' in columns_to_keep:
     columns_to_keep.remove('T_CID')
 # Add new columns that may not be in the previous version
-for col in ['sector', 'chp']:
+for col in ['sector', 'chp','pump_capacity_MW']:
     if col not in columns_to_keep:
         columns_to_keep.append(col)
 
@@ -135,43 +143,76 @@ closest_index_df = pd.DataFrame(
     index=noFVOM.index.copy(),
     columns=['from_index_VOM','from_index_FOM']
     )
+distance_columns = ['summer_power_capacity_MW', 'HeatRate']
+candidate_groups = {}
+for om_type in ['T_FOM', 'T_VOM']:
+    candidates = df6.loc[df6[om_type] > 0].dropna(subset=distance_columns)
+    candidates = candidates.loc[
+        np.isfinite(candidates[distance_columns].to_numpy(dtype=float)).all(axis=1)
+    ]
+    by_tech = {tech: group for tech, group in candidates.groupby('tech', sort=False)}
+    by_tech_region = {}
+    for (tech, region), group in candidates.groupby(['tech', 'FIPS'], sort=False, dropna=False):
+        region = None if pd.isna(region) else region
+        by_tech_region[(tech, region)] = group
+    use_all_regions = {}
+    for (tech, region), group in df6.groupby(['tech', 'FIPS'], sort=False, dropna=False):
+        region = None if pd.isna(region) else region
+        regional_values = group[om_type]
+        use_all_regions[(tech, region)] = (
+            regional_values.eq(0).any() or regional_values.isna().all()
+        )
+    candidate_groups[om_type] = by_tech, by_tech_region, use_all_regions
+
 for i,row in noFVOM.iterrows():
-    # First, find units of similar tech, region:
-    print(f'[{i: >5}]   [{row["tech"]}] {row["T_PNM"]}')
-    df_i = df6.loc[df6['tech'] == row['tech']]        
-    df_ir = df6.loc[(df6['tech'] == row['tech']) & (df6['FIPS'] == row['FIPS'])]
+    vprint(f'[{i: >5}]   [{row["tech"]}] {row["T_PNM"]}')
     ## Fix FOM first, then VOM
-    for OM in ['FOM','VOM']:
-        T_OM = f'T_{OM}'
-        if (row[T_OM] == 0) or (pd.isnull(row[T_OM])):
-            ### If there are no units in the target unit's region with FOM/VOM data, search across all regions
-            df_use = df_i.copy() if ((sum(df_ir[T_OM] == 0)) or (df_ir[T_OM].isnull().all())) else df_ir.copy()
-            ### Only include units that have FOM/VOM data
-            df_use = df_use.loc[df_use[T_OM]>0]
-            ### Second, find unit closest in Capacity and HeatRate to the target unit using
-            ### a distance formula
-            ref = noFVOM.loc[i,['summer_power_capacity_MW','HeatRate']].copy()
-            dist = (df_use
-                    ### Calculate for every row except the target unit (target unit would
-                    ### otherwise be calculated with a "distance" == 0 since exact match)
-                    .loc[~df_use.index.isin([i]),['summer_power_capacity_MW','HeatRate']]
-                    .apply(lambda unit: np.linalg.norm(unit - ref), axis=1)
-                    )
-            ### Find index of "closest" unit i.e. lowest distance. If there is a tie for 
-            ### lowest distance, the first index is selected.
-            closest_index = dist.idxmin()
+    for om_type in ['T_FOM', 'T_VOM']:
+        if (row[om_type] == 0) or (pd.isnull(row[om_type])):
+            by_tech, by_tech_region, use_all_regions = candidate_groups[om_type]
+            region = None if pd.isna(row['FIPS']) else row['FIPS']
+            ### If there are no units in the target units' region with FOM/VOM data, search across all regions
+            if use_all_regions.get((row['tech'], region), True):
+                tech_candidates = by_tech.get(row['tech'])
+                df_use = (
+                    tech_candidates.loc[~tech_candidates.index.isin([i])]
+                    if tech_candidates is not None else pd.DataFrame()
+                )
+            ### Otherwise, use local candidates
+            else:
+                local_candidates = by_tech_region.get((row['tech'], region))
+                df_use = (
+                    local_candidates.loc[~local_candidates.index.isin([i])]
+                    if local_candidates is not None else pd.DataFrame()
+                )
+            if df_use.empty:
+                raise ValueError(
+                    f'No other units with positive {om_type} and valid '
+                    f'capacity/HeatRate found for index {i} ({row["tech"]}, {region}).'
+                )
+
+            ### Compute distances
+            ref = row[distance_columns].to_numpy(dtype=float)
+            if not np.isfinite(ref).all():
+                raise ValueError(f'Invalid capacity/HeatRate values for index {i}.')
+            distances = np.linalg.norm(
+                df_use[distance_columns].to_numpy(dtype=float) - ref,
+                axis=1,
+            )
+            ### Find index of "closest" unit i.e. lowest distance, keeping the first index in the event of a tie
+            closest_index = df_use.index[np.argmin(distances)]
             closest_uniqueID = df_use.loc[closest_index,'Unique ID']
             closest_PNM = df_use.loc[closest_index,'T_PNM']
-            closest_OM = df_use.loc[closest_index, T_OM]
-            print(f'            └→{OM}: Using [{closest_index}]: {closest_PNM} data == {closest_OM}')
-            ### Third, apply FOM/VOM of closest unit to the target unit
-            fixedFVOM.loc[i,T_OM] = df_use.loc[closest_index,T_OM]
-            ### Lastly, collect Unique ID and index of "closest unit"
-            closest_index_df.loc[i,f'{OM}_from_Unique_ID'] = closest_uniqueID
-            closest_index_df.loc[i,f'from_index_{OM}'] = closest_index
+            closest_OM = df_use.loc[closest_index, om_type]
+            vprint(f'            └→{om_type}: Using [{closest_index: >5}]: {closest_PNM} data == {closest_OM}')
+            ### Apply FOM/VOM of closest unit to the target unit
+            fixedFVOM.loc[i,om_type] = df_use.loc[closest_index,om_type]
+            ### Lastly, collect Unique ID of "closest unit" 
+            closest_index_df.loc[i,f'{om_type}_from_Unique_ID'] = closest_uniqueID
+            closest_index_df.loc[i,f'from_index_{om_type}'] = closest_index
         else:
-            # No fix necesary for FOM/VOM - just 
-            closest_index_df.loc[i,f'{OM}_from_Unique_ID'] = np.nan
+            # No fix necesary for FOM/VOM - assign empty cell
+            closest_index_df.loc[i,f'{om_type}_from_Unique_ID'] = np.nan
                 
 # Replace data in df6 with fixed FOM/VOM data
 df6.loc[fixedFVOM.index] = fixedFVOM.copy()
@@ -232,8 +273,8 @@ dfout_OMchange = dfout_OMchange.rename(columns={'T_VOM':'old_VOM','T_FOM':'old_F
 ## Add new OM columns and mapping to closest unit via Unique ID
 dfout_OMchange = pd.concat([dfout_OMchange,changes,closest_index_df],axis=1)
 dfout_OMchange = dfout_OMchange[['summer_power_capacity_MW','T_PID','T_UID','T_PNM',
-                                    'old_VOM','new_VOM','VOM_from_Unique_ID',
-                                    'old_FOM','new_FOM','FOM_from_Unique_ID']]
+                                    'old_VOM','new_VOM','T_VOM_from_Unique_ID',
+                                    'old_FOM','new_FOM','T_FOM_from_Unique_ID']]
 dfout_OMchange.to_csv(os.path.join('outputs','debug','debug_OM_changes.csv'),
                         index=True)
 

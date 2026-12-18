@@ -18,11 +18,11 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
 # Technology naming convention
 # =============================================================================
 
-    nems['tech'] = nems['tech'].replace('csp','csp-ns',inplace=True)
-    nems['tech'] = nems['tech'].replace('hyded','hydED',inplace=True)
-    nems['tech'] = nems['tech'].replace('hydend','hydEND',inplace=True)
-    nems['tech'] = nems['tech'].replace('hydnpnd','hydNPND',inplace=True)
-    nems['tech'] = nems['tech'].replace('hydnd','hydND',inplace=True)
+    nems['tech'] = nems['tech'].replace('csp','csp-ns')
+    nems['tech'] = nems['tech'].replace('hyded','hydED')
+    nems['tech'] = nems['tech'].replace('hydend','hydEND')
+    nems['tech'] = nems['tech'].replace('hydnpnd','hydNPND')
+    nems['tech'] = nems['tech'].replace('hydnd','hydND')
     
     nems.loc[(nems['tech'] == 'pv'), 'tech'] = 'upv'
     
@@ -53,7 +53,7 @@ def set_retire_years(nems,reeds_path,coal_plant_retirement,current_year):
     
     nems = nems.drop(['Retirement Year','MATS Exemptions'], axis=1)
     
-    nems['T_RYR'].fillna(9999,inplace=True)
+    nems['T_RYR'] = nems['T_RYR'].fillna(9999)
     nems['T_RYR'] = nems['T_RYR'].replace(' ',9999)
     nems['T_RYR'] = nems['T_RYR'].replace('',9999)
     nems['T_RYR'] = pd.to_numeric(nems['T_RYR']).astype(int)
