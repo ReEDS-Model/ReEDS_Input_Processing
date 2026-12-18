@@ -6,6 +6,7 @@ For units that are unmatched (typically offshore wind), they are mapped to the n
 """
 import sys
 import os
+os.environ['PROJ_NETWORK'] = 'OFF'
 import pandas as pd
 import numpy as np
 import geopandas as gpd

@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 from textwrap import wrap
+from tqdm import tqdm
 
 debug_path = os.path.join('outputs','debug')
 figure_path = os.path.join('outputs','figures')
@@ -57,6 +58,35 @@ color_techs = {'battery_li':'#FF4A88','pvb_battery':"#A75F8A",'pumped-hydro':"#C
                'coaloldscr':'#222222','coalolduns':"#3E3C3C",'coal-igcc':"#5B5A5A",'coal-new':"#A19E9E",
                'nuclear':'#820000'}
 
+def _plot_legend(axis,bbox_to_anchor,fontsize,handletextpad=0.1,markersize_plot=2):
+    axis.plot([], c='#FF4A88', marker='s', markersize=markersize_plot, linestyle='', label='battery_li')
+    axis.plot([], c='#A75F8A', marker='s', markersize=markersize_plot, linestyle='', label='pvb_battery')
+    axis.plot([], c='#C630B2', marker='s', markersize=markersize_plot, linestyle='', label='pumped-hydro')
+    axis.plot([], c='#FFC903', marker='s', markersize=markersize_plot, linestyle='', label='upv')
+    axis.plot([], c='#FEE603', marker='s', markersize=markersize_plot, linestyle='', label='dupv')
+    axis.plot([], c='#A27C12', marker='s', markersize=markersize_plot, linestyle='', label='pvb_pv')
+    axis.plot([], c='#F3660E', marker='s', markersize=markersize_plot, linestyle='', label='csp-ns')
+    axis.plot([], c='#00B6EF', marker='s', markersize=markersize_plot, linestyle='', label='wind-ons')
+    axis.plot([], c='#106BA7', marker='s', markersize=markersize_plot, linestyle='', label='wind-ofs')
+    axis.plot([], c='#5B9844', marker='s', markersize=markersize_plot, linestyle='', label='biopower')
+    axis.plot([], c='#3B692A', marker='s', markersize=markersize_plot, linestyle='', label='lfill-gas')
+    axis.plot([], c='#187F94', marker='s', markersize=markersize_plot, linestyle='', label='hydEND')
+    axis.plot([], c='#37A5BB', marker='s', markersize=markersize_plot, linestyle='', label='hydED')
+    axis.plot([], c='#31D6E2', marker='s', markersize=markersize_plot, linestyle='', label='hydNPND')
+    axis.plot([], c='#5FA6A8', marker='s', markersize=markersize_plot, linestyle='', label='hydND')
+    axis.plot([], c='#52216B', marker='s', markersize=markersize_plot, linestyle='', label='gas-cc')
+    axis.plot([], c='#C2A1DB', marker='s', markersize=markersize_plot, linestyle='', label='gas-ct')
+    axis.plot([], c='#765189', marker='s', markersize=markersize_plot, linestyle='', label='o-g-s')
+    axis.plot([], c='#222222', marker='s', markersize=markersize_plot, linestyle='', label='coaloldscr')
+    axis.plot([], c='#3E3C3C', marker='s', markersize=markersize_plot, linestyle='', label='coalolduns')
+    axis.plot([], c='#5B5A5A', marker='s', markersize=markersize_plot, linestyle='', label='coal-igcc')
+    axis.plot([], c='#A19E9E', marker='s', markersize=markersize_plot, linestyle='', label='coal-new')
+    axis.plot([], c='#820000', marker='s', markersize=markersize_plot, linestyle='', label='nuclear')
+    leg = axis.legend(loc='lower left', bbox_to_anchor=bbox_to_anchor, 
+                        handletextpad=handletextpad, 
+                        labelspacing=0.1, frameon=False)
+    plt.setp(leg.get_texts(), family='Arial', fontsize=fontsize)
+                
 def comparison_plotting_r(df, zones, finalyear,  techs, color_techs, figname, x, title):
     ncols = 10
     nrows = 9
@@ -64,119 +94,92 @@ def comparison_plotting_r(df, zones, finalyear,  techs, color_techs, figname, x,
     wspace = 0.15
     hspace = 0.35
     figsize = (12,5)
-    markersize_plot = 2
-    handletextpad = 0.1
 
     regions_nxn = np.array(zones).reshape(nrows, ncols)
     year_set = sorted(range(startyear,finalyear+1))
 
+    print('Plotting regional capacity: ' + title)
     ### Plot:
     fig, axes = plt.subplots(nrows,ncols, figsize=figsize, sharex=True)
     fig.subplots_adjust(wspace=wspace, hspace=hspace)
         
-    for i in list(range(nrows)):
-        for j in list(range(ncols)):
-            ax = axes[i,j]
-            region = regions_nxn[i][j]
-            print(region)
-            df_cap_temp = df.copy()
-            df_cap_temp = df_cap_temp[df_cap_temp['r']==region].reset_index().drop(columns=['r','index'])
+    for i, j in (progbar := tqdm(itertools.product(range(nrows), range(ncols)), total=nrows * ncols, desc=figname)):
+        ax = axes[i,j]
+        region = regions_nxn[i][j]
+        progbar.set_description(f'{region:>17}')
+        df_cap_temp = df.copy()
+        df_cap_temp = df_cap_temp[df_cap_temp['r']==region].reset_index().drop(columns=['r','index'])
 
-            # tech and year combination
-            year_tech_combos = list(itertools.product(techs, year_set))
-            df_cap = pd.DataFrame(year_tech_combos, columns=['tech',x])
-            df_cap['summer_power_capacity_GW'] = 0.0
+        # tech and year combination
+        year_tech_combos = list(itertools.product(techs, year_set))
+        df_cap = pd.DataFrame(year_tech_combos, columns=['tech',x])
+        df_cap['summer_power_capacity_GW'] = 0.0
 
-            for row in list(range(len(df_cap_temp))):
-                tech = df_cap_temp['tech'][row]
-                year = df_cap_temp[x][row]
-                df_cap.loc[(df_cap['tech']==tech) & 
-                           (df_cap[x]==year),
-                           'summer_power_capacity_GW'] = df_cap_temp['summer_power_capacity_GW'][row]
+        for row in list(range(len(df_cap_temp))):
+            tech = df_cap_temp['tech'][row]
+            year = df_cap_temp[x][row]
+            df_cap.loc[(df_cap['tech']==tech) & 
+                        (df_cap[x]==year),
+                        'summer_power_capacity_GW'] = df_cap_temp['summer_power_capacity_GW'][row]
 
-            if (df_cap['summer_power_capacity_GW'] < 0).any():
-                df_cap_pos = df_cap[df_cap['summer_power_capacity_GW']>=0]
-                df_cap_neg = df_cap[df_cap['summer_power_capacity_GW']<=0]
+        if (df_cap['summer_power_capacity_GW'] < 0).any():
+            df_cap_pos = df_cap[df_cap['summer_power_capacity_GW']>=0]
+            df_cap_neg = df_cap[df_cap['summer_power_capacity_GW']<=0]
 
-                sns.histplot(data=df_cap_pos, x=x, hue="tech", multiple="stack",
-                                            weights='summer_power_capacity_GW',
-                                            hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
-                                            edgecolor=None, legend=False, discrete=True, ax = ax)
-                sns.histplot(data=df_cap_neg, x=x, hue="tech", multiple="stack",
-                                                            weights='summer_power_capacity_GW',
-                                                            hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
-                                                            edgecolor=None, legend=False, discrete=True, ax = ax)
-            else:
-                sns.histplot(data=df_cap, x=x, hue="tech", multiple="stack",
-                            weights='summer_power_capacity_GW',
-                            hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
-                            edgecolor=None, legend=False, discrete=True, ax = ax)
+            sns.histplot(data=df_cap_pos, x=x, hue="tech", multiple="stack",
+                                        weights='summer_power_capacity_GW',
+                                        hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
+                                        edgecolor=None, legend=False, discrete=True, ax = ax)
+            sns.histplot(data=df_cap_neg, x=x, hue="tech", multiple="stack",
+                                                        weights='summer_power_capacity_GW',
+                                                        hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
+                                                        edgecolor=None, legend=False, discrete=True, ax = ax)
+        else:
+            sns.histplot(data=df_cap, x=x, hue="tech", multiple="stack",
+                        weights='summer_power_capacity_GW',
+                        hue_order=techs,palette=color_techs, binwidth=0.7, shrink=1,
+                        edgecolor=None, legend=False, discrete=True, ax = ax)
 
-            ax.set_title(region,fontsize=5,fontweight='bold',fontname="Arial",pad=-6)
+        ax.set_title(region,fontsize=5,fontweight='bold',fontname="Arial",pad=-6)
 
-            # Only display a few years in x-axis
-            # Define the exact tick marks you want to show
-            display_years = [2010, 2015, 2020, 2025, 2035, finalyear]
+        # Only display a few years in x-axis
+        # Define the exact tick marks you want to show
+        display_years = [2010, 2015, 2020, 2025, 2035, finalyear]
 
-            # Set both locations and labels simultaneously
-            ax.set_xticks(display_years)
-            # ax.set_xticks(year_set)
-            ax.set_xlabel('')
-            #ax.set_xticklabels([''])
-            #minor_locator = AutoMinorLocator(2)
-            #ax.yaxis.set_minor_locator(minor_locator)
+        # Set both locations and labels simultaneously
+        ax.set_xticks(display_years)
+        # ax.set_xticks(year_set)
+        ax.set_xlabel('')
+        #ax.set_xticklabels([''])
+        #minor_locator = AutoMinorLocator(2)
+        #ax.yaxis.set_minor_locator(minor_locator)
 
-            ax.grid(color='lightgray', linestyle='dashed', linewidth=0.2, axis='y',zorder=0)
-            ax.set_axisbelow(True)
-            ax.tick_params(axis='both', which='major', width=0.5, length=1.5, pad=1)
-            ax.tick_params(axis='both', which='minor', width=0.3, length=1, pad=1)
-            ax.tick_params(labelsize=3)
-            ax.yaxis.get_offset_text().set_fontsize(3)
-            ax.tick_params(axis='x', labelrotation=90)
-            ax.tick_params(right=False, labelright=False)
-            ax.tick_params(top=False, labeltop=False)
+        ax.grid(color='lightgray', linestyle='dashed', linewidth=0.2, axis='y',zorder=0)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis='both', which='major', width=0.5, length=1.5, pad=1)
+        ax.tick_params(axis='both', which='minor', width=0.3, length=1, pad=1)
+        ax.tick_params(labelsize=3)
+        ax.yaxis.get_offset_text().set_fontsize(3)
+        ax.tick_params(axis='x', labelrotation=90)
+        ax.tick_params(right=False, labelright=False)
+        ax.tick_params(top=False, labeltop=False)
 
-            if [i,j]==[4,0]:
-                ax.set_ylabel(title, fontsize=8,fontweight='bold',
-                              fontname="Arial", labelpad=1)
-            else:
-                ax.set_ylabel('')
-            
-            if [i,j] == [5,9]:
-                ax.plot([], c='#FF4A88', marker='s', markersize=markersize_plot, linestyle='', label='battery_li')
-                ax.plot([], c='#A75F8A', marker='s', markersize=markersize_plot, linestyle='', label='pvb_battery')
-                ax.plot([], c='#C630B2', marker='s', markersize=markersize_plot, linestyle='', label='pumped-hydro')
-                ax.plot([], c='#FFC903', marker='s', markersize=markersize_plot, linestyle='', label='upv')
-                ax.plot([], c='#FEE603', marker='s', markersize=markersize_plot, linestyle='', label='dupv')
-                ax.plot([], c='#A27C12', marker='s', markersize=markersize_plot, linestyle='', label='pvb_pv')
-                ax.plot([], c='#F3660E', marker='s', markersize=markersize_plot, linestyle='', label='csp-ns')
-                ax.plot([], c='#00B6EF', marker='s', markersize=markersize_plot, linestyle='', label='wind-ons')
-                ax.plot([], c='#106BA7', marker='s', markersize=markersize_plot, linestyle='', label='wind-ofs')
-                ax.plot([], c='#5B9844', marker='s', markersize=markersize_plot, linestyle='', label='biopower')
-                ax.plot([], c='#3B692A', marker='s', markersize=markersize_plot, linestyle='', label='lfill-gas')
-                ax.plot([], c='#187F94', marker='s', markersize=markersize_plot, linestyle='', label='hydEND')
-                ax.plot([], c='#37A5BB', marker='s', markersize=markersize_plot, linestyle='', label='hydED')
-                ax.plot([], c='#31D6E2', marker='s', markersize=markersize_plot, linestyle='', label='hydNPND')
-                ax.plot([], c='#5FA6A8', marker='s', markersize=markersize_plot, linestyle='', label='hydND')
-                ax.plot([], c='#52216B', marker='s', markersize=markersize_plot, linestyle='', label='gas-cc')
-                ax.plot([], c='#C2A1DB', marker='s', markersize=markersize_plot, linestyle='', label='gas-ct')
-                ax.plot([], c='#765189', marker='s', markersize=markersize_plot, linestyle='', label='o-g-s')
-                ax.plot([], c='#222222', marker='s', markersize=markersize_plot, linestyle='', label='coaloldscr')
-                ax.plot([], c='#3E3C3C', marker='s', markersize=markersize_plot, linestyle='', label='coalolduns')
-                ax.plot([], c='#5B5A5A', marker='s', markersize=markersize_plot, linestyle='', label='coal-igcc')
-                ax.plot([], c='#A19E9E', marker='s', markersize=markersize_plot, linestyle='', label='coal-new')
-                ax.plot([], c='#820000', marker='s', markersize=markersize_plot, linestyle='', label='nuclear')
-
-                leg = ax.legend(loc='center left', bbox_to_anchor=(0.9, 0.5), fontsize = 6, 
-                                    handletextpad=handletextpad, 
-                                    labelspacing=0.1, frameon=False)
-                plt.setp(leg.get_texts(), family='Arial', fontsize=5)
-            
-            # Only keep top and right spines of plot
-            ax.spines['top'].set_visible(False)
-            ax.spines['right'].set_visible(False)
-            ax.spines['bottom'].set_linewidth(0.7)
-            ax.spines['left'].set_linewidth(0.7)
+        if [i,j]==[4,0]:
+            ax.set_ylabel(title, fontsize=8,fontweight='bold',
+                            fontname="Arial", labelpad=1)
+        else:
+            ax.set_ylabel('')
+        
+        if [i,j] == [8,9]:
+            _plot_legend(axis=ax,bbox_to_anchor=(0.9,0),fontsize=5, 
+                         markersize_plot=markersize_plot, handletextpad=handletextpad
+                        )
+        
+        # Only keep top and right spines of plot
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['bottom'].set_linewidth(0.7)
+        ax.spines['left'].set_linewidth(0.7)
     
     # Save data
     fig.savefig(os.path.join(figure_path,figname+'.png'), dpi=600, bbox_inches='tight')
@@ -246,34 +249,9 @@ def comparison_plotting_nat(ax,i,df,finalyear,x,title):
     ax.set_ylabel('[GW]', fontsize=8,fontweight='bold',fontname="Arial", labelpad=1)
 
     if i == 2:
-        ax.plot([], c='#FF4A88', marker='s', markersize=markersize_plot, linestyle='', label='battery_li')
-        ax.plot([], c='#A75F8A', marker='s', markersize=markersize_plot, linestyle='', label='pvb_battery')
-        ax.plot([], c='#C630B2', marker='s', markersize=markersize_plot, linestyle='', label='pumped-hydro')
-        ax.plot([], c='#FFC903', marker='s', markersize=markersize_plot, linestyle='', label='upv')
-        ax.plot([], c='#FEE603', marker='s', markersize=markersize_plot, linestyle='', label='dupv')
-        ax.plot([], c='#A27C12', marker='s', markersize=markersize_plot, linestyle='', label='pvb_pv')
-        ax.plot([], c='#F3660E', marker='s', markersize=markersize_plot, linestyle='', label='csp-ns')
-        ax.plot([], c='#00B6EF', marker='s', markersize=markersize_plot, linestyle='', label='wind-ons')
-        ax.plot([], c='#106BA7', marker='s', markersize=markersize_plot, linestyle='', label='wind-ofs')
-        ax.plot([], c='#5B9844', marker='s', markersize=markersize_plot, linestyle='', label='biopower')
-        ax.plot([], c='#3B692A', marker='s', markersize=markersize_plot, linestyle='', label='lfill-gas')
-        ax.plot([], c='#187F94', marker='s', markersize=markersize_plot, linestyle='', label='hydEND')
-        ax.plot([], c='#37A5BB', marker='s', markersize=markersize_plot, linestyle='', label='hydED')
-        ax.plot([], c='#31D6E2', marker='s', markersize=markersize_plot, linestyle='', label='hydNPND')
-        ax.plot([], c='#5FA6A8', marker='s', markersize=markersize_plot, linestyle='', label='hydND')
-        ax.plot([], c='#52216B', marker='s', markersize=markersize_plot, linestyle='', label='gas-cc')
-        ax.plot([], c='#C2A1DB', marker='s', markersize=markersize_plot, linestyle='', label='gas-ct')
-        ax.plot([], c='#765189', marker='s', markersize=markersize_plot, linestyle='', label='o-g-s')
-        ax.plot([], c='#222222', marker='s', markersize=markersize_plot, linestyle='', label='coaloldscr')
-        ax.plot([], c='#3E3C3C', marker='s', markersize=markersize_plot, linestyle='', label='coalolduns')
-        ax.plot([], c='#5B5A5A', marker='s', markersize=markersize_plot, linestyle='', label='coal-igcc')
-        ax.plot([], c='#A19E9E', marker='s', markersize=markersize_plot, linestyle='', label='coal-new')
-        ax.plot([], c='#820000', marker='s', markersize=markersize_plot, linestyle='', label='nuclear')
-
-        leg = ax.legend(loc='center left', bbox_to_anchor=(0.97, 0.5), 
-                        fontsize=7, handletextpad=handletextpad, 
-                        labelspacing=0.1, frameon=False)
-        plt.setp(leg.get_texts(), family='Arial', fontsize=7)
+        _plot_legend(axis=ax,bbox_to_anchor=(0.97,0),fontsize=7, 
+                     markersize_plot=markersize_plot, handletextpad=handletextpad
+                    )
     
     # Only keep top and right spines of plot
     ax.spines['top'].set_visible(False)
@@ -292,20 +270,21 @@ def mismatching_FIPS(df_old, df_new, x, type):
 
     data_fips = data_new_fips.merge(data_old_fips, on=['tech','FIPS',x], how='outer').fillna(0)
     data_fips['cap_diff'] = abs(data_fips['summer_power_capacity_GW_x'] - data_fips['summer_power_capacity_GW_y'])
-    for f in data_fips['FIPS'].unique().tolist():
-        data_fips_f = data_fips[data_fips['FIPS']==f]
-        if data_fips_f['cap_diff'].sum() > 1.0E-15:
+    fips_cap_diff = data_fips.groupby('FIPS').agg({'cap_diff':'sum'})
+    # If no diffs, skip to end of function
+    if all(fips_cap_diff['cap_diff']<=1.0E-15):
+        print(f'No mismatched {type} capacities between two versions of NEMS')
+    # Otherwise, output diffs for all FIPS with differences
+    else:
+        for f in fips_cap_diff.loc[fips_cap_diff['cap_diff'] > 1.0E-15].index:
             print(f"FIPS {f} has mismatched {type} capacities between two versions of NEMS")
-            data_fips_f[['tech','FIPS',x,
-                         'summer_power_capacity_GW_x',
-                         'summer_power_capacity_GW_y',
-                         'cap_diff']].rename(
-                             columns={'summer_power_capacity_GW_x':'cap_new',
-                                      'summer_power_capacity_GW_y':'cap_old'}).to_csv(
-                                          os.path.join(debug_path,'mismatched_'+type+'_cap_'+f+'.csv'),
-                                          index=False)
-        else:
-            print(f"FIPS {f} has no mismatched {type} capacities between two versions of NEMS")
+            (data_fips
+                .loc[data_fips['FIPS']==f,
+                        ['tech','FIPS',x,'summer_power_capacity_GW_x','summer_power_capacity_GW_y',
+                         'cap_diff']]
+                .rename(columns={'summer_power_capacity_GW_x':'cap_new','summer_power_capacity_GW_y':'cap_old'})
+                .to_csv(os.path.join(debug_path,'mismatched_'+type+'_cap_'+f+'.csv'),index=False)
+            )
 
 
 if __name__ == "__main__":
