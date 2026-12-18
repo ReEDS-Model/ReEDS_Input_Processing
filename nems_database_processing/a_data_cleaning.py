@@ -49,12 +49,12 @@ def params():
 
 def processAEOandEIA860(dir, current_year, eia860M_ver_mon, eia860M_ver_year, gdbinputname, verbose=verbose):
 
-    # =============================================================================================
+    # ====================================================================================
     ## 1. Process AEO file
     (aeo_data, aeo_cols) = cleanAEOData(dir, current_year, gdbinputname)
-    # =============================================================================================
+    # ====================================================================================
 
-    # =============================================================================================
+    # ====================================================================================
     ## 2. Process EIA860M files and append operating, planned, and retired EIA860M units
     # Operating
     (eia860M_data_operating,storage_duration_op,eia_cols) = cleanEIA860MData(dir,eia860M_ver_mon,eia860M_ver_year,current_year,
@@ -74,16 +74,16 @@ def processAEOandEIA860(dir, current_year, eia860M_ver_mon, eia860M_ver_year, gd
     # If winter capacity is missing, replace it with nameplate capacity
     eia860M_data.loc[eia860M_data['Net Winter Capacity (MW)'].isna(),
                      'Net Winter Capacity (MW)'] = eia860M_data['Nameplate Capacity (MW)']
-    # =============================================================================================
+    # ====================================================================================
     
-    # =============================================================================================
+    # ====================================================================================
     ## 3. Merge AEO NEMS and EIA860M together
     nems_eia860 = mergeAEOandEIA860M(aeo_data,eia860M_data,aeo_cols,eia_cols)
 
-    # =========================================================================
+    # ====================================================================================
     ## 4. Clean up final merged nems_eia file
     nems_eia860_operating_retired_planned_cleaned = cleanMergedAEOEIA860(aeo_data,nems_eia860,storage_duration=storage_duration_op,verbose=verbose)
-    # =========================================================================
+    # ====================================================================================
     
     return nems_eia860_operating_retired_planned_cleaned
 
@@ -297,10 +297,10 @@ def cleanEIA860MData(dir,ver_mon,ver_year,current_year,storage_duration,status,v
     eia860M_data_final = eia860M_data[eia_cols]
     return  eia860M_data_final,storage_duration,eia_cols
 
-################################### MERGING FUNCTIONS ###############################
-# These next two functions merge the cleaned EIA 860M data and AEO-NEMS data together
-# and clean up the merged dataset
-##################################################################################### 
+################################### MERGING FUNCTIONS ####################################
+# These next two functions merge the cleaned EIA 860M data and AEO-NEMS data together    #
+# and clean up the merged dataset                                                        #
+########################################################################################## 
 
 def mergeAEOandEIA860M(aeo_data,eia860M_data,aeo_cols,eia_cols):
 
@@ -656,7 +656,7 @@ if __name__ == "__main__":
     # Add EIA860M planned units, missing operating units, and updated retirement years to NEMS dataset:
     nems_cleaned = processAEOandEIA860(dir, current_year, eia860M_ver_mon, eia860M_ver_year, gdbinputname) 
 
-    # =========================================================================
+    # ====================================================================================
     # Save output file:
     output_path = os.path.join(dir,'outputs')
     os.makedirs(output_path, exist_ok=True)
@@ -664,6 +664,6 @@ if __name__ == "__main__":
     os.makedirs(intermediate_output_path, exist_ok=True)
 
     nems_cleaned.to_csv(os.path.join(intermediate_output_path, gdboutname), index=False)
-    # =========================================================================
+    # ====================================================================================
 
     print("Finished a_data_cleaning.py")
