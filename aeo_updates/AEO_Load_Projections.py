@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 # lastyear is the last year that historical data are available
 lastyear = 2025
 AEO_year = 2026
-# First projected year in AEO data (2025 for AEO2026)
+# First year in AEO data (2025 for AEO2026), used as the base year for AEO growth
 aeo_first_year = AEO_year - 1
 # AEO growth is applied to lastyear and measured from aeo_first_year, so the two must be the
 # same year. If lastyear is earlier, growth between them is skipped; if later, it is counted twice.
@@ -185,7 +185,7 @@ onsite_share = (df_lastyear['pvgen'] + df_lastyear['directuse']) / df_lastyear['
 df_combined.drop(columns=['sales', 'pvgen', 'directuse'], inplace=True)
 
 # Build retail sales ratios from AEO electricity consumption for each scenario.
-# Ratios are normalized so that the first AEO projected year = 1.0 for each cendiv.
+# Ratios are normalized so that aeo_first_year = 1.0 for each cendiv.
 # This avoids unit-mismatch between historical EIA data (million kWh) and AEO data (quads).
 # Historical years (2010-lastyear) use ratio = 1.0 so the state-level loadmult drives
 # the multiplier for those years; AEO growth trajectory applies from lastyear onward.
