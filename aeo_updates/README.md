@@ -64,7 +64,9 @@ For projected years, each state's demand in lastyear is split into two parts tha
 
 AEO delivered electricity excludes generation for own use, so the two parts cover all demand without counting PV twice. Table 54 does not separate rooftop PV from other on-site generation, so both grow at the same rate within a state.
 
-`inputs/county_emm.csv` lists the EMM region number (1–25, the same as in the EIA map and the Table 54 region IDs) and 2021 population of each county. We did not find a county list from EIA, so counties were assigned by overlaying county boundaries on the [EIA map of EMM regions](https://www.eia.gov/outlooks/aeo/pdf/nerc_map.pdf) and taking the region that covers most of each county. New York City and Long Island are set to region 8 and DC to region 10. DC is listed under MD. Population is from `inputs/disaggregation/county_population.csv` in ReEDS (U.S. Census Bureau).
+`inputs/county_emm.csv` lists the EMM region number (1–25, the same as in the EIA map and the Table 54 region IDs) of each county. We did not find a county list from EIA, so counties were assigned by overlaying county boundaries on the [EIA map of EMM regions](https://www.eia.gov/outlooks/aeo/pdf/nerc_map.pdf) and taking the region that covers most of each county. DC is too small on the map to assign this way, so it is set to region 10. DC is listed under MD.
+
+`inputs/county_population.csv` lists the 2021 population of each county (U.S. Census Bureau). It is a copy of `inputs/disaggregation/county_population.csv` from ReEDS version 2026.12.17.
 
 The output multipliers are ratios of demand in the specified year to demand in 2010, i.e. Demand<sub>year</sub> / Demand<sub>2010</sub>. Output files are written to the Outputs/ folder:
 

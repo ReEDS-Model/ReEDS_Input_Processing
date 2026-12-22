@@ -72,7 +72,13 @@ st_cendiv = pd.read_csv(os.path.join('inputs', 'st_cendiv.csv'))
 st_cendiv.rename(columns={'st':'stateid'}, inplace=True)
 
 # Import county to EMM region mapping file
-county_emm = pd.read_csv(os.path.join('inputs', 'county_emm.csv'))
+county_emm = pd.read_csv(os.path.join('inputs', 'county_emm.csv'), dtype={'FIPS': str})
+# Add county population (copied from ReEDS, where FIPS has a 'p' prefix)
+county_population = pd.read_csv(os.path.join('inputs', 'county_population.csv'))
+county_population['FIPS'] = county_population['FIPS'].str[1:]
+county_emm = county_emm.merge(
+    county_population.rename(columns={'value': 'population'}), on='FIPS', how='left')
+assert county_emm['population'].notna().all(), 'county_population.csv is missing counties'
 
 # Scenario configuration: maps scenario names to input files
 scenario_config = [
