@@ -51,7 +51,7 @@ Pulled using the EIA data grabber. Coal data are input into the coal_AEO_{year}_
 Pulled using the EIA data grabber. Uranium prices are input into uranium_AEO_{year}_reference.csv.
 
 #### Demand Growth
-Pulled using the EIA AEO data grabber. The demand growth data reports electricity consumption after on-site generation (such as rooftop PV) has supplied a portion of the load, so on-site use is added separately as described below. The regional rooftop PV file from EIA ("AEO2026_bldgs_pv_gen_cb_high_low_economic_growth_2026-04-27.xlsx"), which we received by asking Kevin Jarzomski (Kevin.Jarzomski@eia.gov), is no longer used by AEO_Load_Projections.py.[^1]
+Pulled using the EIA AEO data grabber. The demand growth data reports electricity consumption after on-site generation (such as rooftop PV) has supplied a portion of the load, so on-site use is added separately as described below.
 
 The projections through 2050 are created using AEO_Load_Projections.py, which reads the AEO electricity consumption CSVs from the outputs/ folder. The script calibrates historical years (2010–lastyear) to EIA data via the EIA API, then applies growth ratios from the AEO scenarios for projected years. Historical PV generation comes from SEDS. SEDS lags the other EIA data (it ends in 2024, while lastyear is 2025), so PV generation after the last SEDS year is estimated by growing each state's last SEDS value with EIA small-scale PV generation. Once SEDS covers lastyear, the script uses SEDS directly.
 
@@ -93,16 +93,3 @@ copy the historical data form the reference case into the high/low cases
 of other scenarios. For example, the current year might be slightly
 different in the high/low cases, but we'll overwrite those values using
 historical values.
-
-[^1]: If these numbers are not available regionally from EIA, then they
-    can be estimated using the rooftop PV generation, which is available
-    regionally (see Renewable Energy Generation by Fuel). The regional
-    PV generation was mapped to the census regions using Mapping of EMM
-    Regions to Census Regions.xlsx, and then the generation was used to
-    scale the total rooftop PV consumption to the census regions. The
-    rooftop PV consumption in quads had to be decremented before being
-    added to the total demand. We determined the decremented amount
-    using the ratio of the rooftop PV generation to the total
-    electricity sector generation. See "Electricity Demand met by
-    Rooftop PV - AEO 2016 - Not Used.xlsx" in
-    \\\\nrelnas01\\ReEDS\\\_ReEDS Documentation\\AEO 2016 Update.
