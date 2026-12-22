@@ -45,9 +45,10 @@ Almost no commercial and industrial units are in AEO-NEMS, so nearly all of thei
 CHP units without heat rates get the capacity-weighted median heat rate of CHP units in AEO-NEMS for that technology (coal technologies are pooled). Other units without heat rates get the capacity-weighted average of units of that technology that came online in the last 5 years.
 Thermal units not in AEO-NEMS also have no capital-addition (`T_CAPAD`) or CCS retrofit (`T_CCS*`) data. These are copied from the same similar unit used to fill FOM. ReEDS drops units with blanks in these columns when it builds hintage bins. AEO-NEMS units with unusable CCS retrofit data (a negative CCS heat rate or a retrofit cost above $10,000/kW) are filled the same way.
 ReEDS load already includes the onsite "direct use" load these units serve.
-Two columns describe this:
-* `sector`: EIA860M sector of the unit. Units found only in AEO-NEMS default to `Electric Utility`.
-* `chp`: 1 if the unit is a combined heat and power (cogeneration) unit, else 0. A unit is flagged if it is in the `IPP CHP`, `Commercial CHP`, or `Industrial CHP` sector and burns fuel, or if it burns fuel and has "CHP" in its plant name or unit ID (for example, utility-owned CHP plants that EIA860M lists as `Electric Utility`). Other CHP units that EIA860M lists in a non-CHP sector are not flagged, nor are CHP units found only in AEO-NEMS unless their name or unit ID includes "CHP". EIA860M assigns sectors by plant, so non-thermal units at CHP plants (solar, batteries, hydro, wind) keep their plant's sector but have `chp` = 0.
+The `chp` column identifies CHP units:
+* `chp`: 1 if the unit is a combined heat and power (cogeneration) unit, else 0. A unit is flagged if it is in the `IPP CHP`, `Commercial CHP`, or `Industrial CHP` sector and burns fuel, or if it burns fuel and has "CHP" in its plant name or unit ID (for example, utility-owned CHP plants that EIA860M lists as `Electric Utility`). Other CHP units that EIA860M lists in a non-CHP sector are not flagged, nor are CHP units found only in AEO-NEMS unless their name or unit ID includes "CHP". EIA860M assigns sectors by plant, so non-thermal units at CHP plants (solar, batteries, hydro, wind) have `chp` = 0.
+
+The EIA860M sector is only used to select units and set `chp`. It is kept in the intermediate outputs (as `sector`, with units found only in AEO-NEMS set to `Electric Utility`) but not in the final file because ReEDS does not use it.
 
 # Retirement years
 The database holds only announced retirement years. ReEDS works out the other years at the start of each run (see "Retirement years of existing plants" in the ReEDS user guide).

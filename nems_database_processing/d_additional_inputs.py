@@ -57,10 +57,12 @@ dfold = pd.read_csv(os.path.join(reeds_path,'inputs','capacity_exogenous',gdbold
 
 # Retain columns to keep in final dataset
 columns_to_keep = dfold.columns.tolist()
-if 'T_CID' in columns_to_keep:
-    columns_to_keep.remove('T_CID')
+# Drop columns that ReEDS does not use (sector is only needed upstream to flag CHP units)
+for col in ['T_CID', 'sector']:
+    if col in columns_to_keep:
+        columns_to_keep.remove(col)
 # Add new columns that may not be in the previous version
-for col in ['sector', 'chp', 'LifeStartYear']:
+for col in ['chp', 'LifeStartYear']:
     if col not in columns_to_keep:
         columns_to_keep.append(col)
 
