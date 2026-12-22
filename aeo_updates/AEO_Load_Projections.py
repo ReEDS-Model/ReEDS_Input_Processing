@@ -64,7 +64,12 @@ def read_aeo_electricity(csv_path):
                       var_name='cendiv', value_name='aeo_electricity')
     df_long['year'] = df_long['year'].astype(int)
     df_long['aeo_electricity'] = pd.to_numeric(df_long['aeo_electricity'],
-                                               errors='coerce').fillna(0)
+                                               errors='coerce')
+    # Stop if any value is missing
+    missing = df_long[df_long['aeo_electricity'].isna()]
+    if not missing.empty:
+        raise ValueError(f'Missing AEO electricity consumption data in {csv_path} for:\n'
+                         + missing[['year', 'cendiv']].to_string(index=False))
     return df_long
 
 
