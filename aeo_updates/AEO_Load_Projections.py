@@ -25,6 +25,10 @@ lastyear = 2025
 AEO_year = 2026
 # First projected year in AEO data (2025 for AEO2026)
 aeo_first_year = AEO_year - 1
+# AEO growth is applied to lastyear and measured from aeo_first_year, so the two must be the
+# same year. If lastyear is earlier, growth between them is skipped; if later, it is counted twice.
+assert lastyear == aeo_first_year, (
+    f'lastyear ({lastyear}) must equal the first AEO year ({aeo_first_year})')
 
 ### Helper functions
 
