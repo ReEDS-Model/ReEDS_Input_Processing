@@ -108,10 +108,12 @@ url_retail = create_EIA_url(api_key, 'retail-sales', ['sales'],
                             {'sectorid':['ALL']}, freq='annual', start=2010)
 df_retail = retrieve_EIA_data(url_retail)
 df_retail = df_retail[['year', 'stateid', 'sales']].copy()
-df_retail['sales'] = pd.to_numeric(df_retail['sales'], errors='coerce').fillna(0)
+df_retail['sales'] = pd.to_numeric(df_retail['sales'], errors='coerce')
 df_retail.replace({'stateid': 'DC'}, 'MD', inplace=True)
+# min_count=1 keeps a state and year with no data empty (not 0), here and for the other EIA
+# data below, so that the missing-data check after the merge can catch it
 df_retail = df_retail.groupby(by=['year', 'stateid']
-                              ).agg('sum').reset_index(drop=False)
+                              ).sum(min_count=1).reset_index(drop=False)
 # Drop rows with years greater than lastyear
 df_retail = df_retail[df_retail['year'] <= lastyear]
 
@@ -128,9 +130,9 @@ df_pv.rename(columns={'stateId':'stateid'}, inplace=True)
 df_pv2 = df_pv[['year', 'stateid', 'value']].copy()
 df_pv2.replace({'stateid': 'DC'}, 'MD', inplace=True)
 # Convert value column to numbers
-df_pv2['value'] = pd.to_numeric(df_pv2['value'], errors='coerce').fillna(0)
+df_pv2['value'] = pd.to_numeric(df_pv2['value'], errors='coerce')
 df_pv3 = df_pv2.groupby(by=['year', 'stateid']
-                      ).agg('sum').reset_index(drop=False)
+                      ).sum(min_count=1).reset_index(drop=False)
 # Rename value column to generation
 df_pv3.rename(columns={'value':'pvgen'}, inplace=True)
 
@@ -143,8 +145,8 @@ if seds_lastyear < lastyear:
                              {'fueltypeid':['DPV'], 'sectorid':['99']}, freq='annual', start=seds_lastyear)
     df_dpv = retrieve_EIA_data(url_dpv).rename(columns={'location':'stateid'})
     df_dpv.replace({'stateid': 'DC'}, 'MD', inplace=True)
-    df_dpv['generation'] = pd.to_numeric(df_dpv['generation'], errors='coerce').fillna(0)
-    dpv = df_dpv.groupby(['stateid', 'year'])['generation'].sum().unstack('year')
+    df_dpv['generation'] = pd.to_numeric(df_dpv['generation'], errors='coerce')
+    dpv = df_dpv.groupby(['stateid', 'year'])['generation'].sum(min_count=1).unstack('year')
     pv_seds = df_pv3[df_pv3['year'] == seds_lastyear].set_index('stateid')['pvgen']
     for year in range(seds_lastyear + 1, lastyear + 1):
         pv_est = (pv_seds * dpv[year] / dpv[seds_lastyear]).reindex(pv_seds.index)
@@ -159,12 +161,19 @@ df_du = retrieve_EIA_data(url_du)
 df_du = df_du.rename(columns={'state':'stateid'})[['year', 'stateid', 'direct-use']].copy()
 df_du.replace({'stateid': 'DC'}, 'MD', inplace=True)
 # Convert MWh to million kWh to match retail sales and PV generation
-df_du['directuse'] = pd.to_numeric(df_du['direct-use'], errors='coerce').fillna(0) / 1000
-df_du = df_du.groupby(by=['year', 'stateid'])['directuse'].sum().reset_index(drop=False)
+df_du['directuse'] = pd.to_numeric(df_du['direct-use'], errors='coerce') / 1000
+df_du = df_du.groupby(by=['year', 'stateid'])['directuse'].sum(min_count=1).reset_index(drop=False)
 
 # Combine retail sales, behind-the-meter PV generation, and direct use
 df_combined = (df_retail.merge(df_pv3, on=['year', 'stateid'], how='left')
-               .merge(df_du, on=['year', 'stateid'], how='left').fillna(0))
+               .merge(df_du, on=['year', 'stateid'], how='left'))
+# Keep the states in st_cendiv (EIA retail sales also include AK, HI, US, and census divisions)
+df_combined = df_combined[df_combined['stateid'].isin(st_cendiv['stateid'])]
+# Stop if retail sales, PV generation, or direct use is missing for any state and year
+missing = df_combined[df_combined.isna().any(axis=1)]
+if not missing.empty:
+    raise ValueError('Missing retail sales, PV generation, or direct use data for:\n'
+                     + missing[['year', 'stateid']].to_string(index=False))
 
 # Add load column (sales + pv generation + direct use)
 df_combined['load'] = df_combined['sales'] + df_combined['pvgen'] + df_combined['directuse']
@@ -193,7 +202,7 @@ for cfg in scenario_config:
     ])
     all_ratios.append(hist_rows)
 
-# Add projected rows (2025-2050) normalized to ratio = 1.0 in aeo_first_year
+# Add AEO rows (aeo_first_year-2050) normalized to ratio = 1.0 in aeo_first_year
 for cfg in scenario_config:
     df_future = read_aeo_electricity(cfg['elec_csv'])
 
